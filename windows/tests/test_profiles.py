@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from trickster.profiles import (
     create_profile, delete_profile, duplicate_profile, export_profile,
-    import_profile, load_profile, list_profiles,
+    import_profile, load_profile, list_profiles, save_profile,
 )
 
 
