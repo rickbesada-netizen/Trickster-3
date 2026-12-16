@@ -125,7 +125,7 @@ class BrowserActivity : AppCompatActivity() {
         downloads = Downloads(this)
         routes = SiteRoutes(this)
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        tab = Tab(null).also { tabs.add(it) }
+        tab = Tab(null, isPrivate = profileSettings.optBoolean("private_browsing", false)).also { tabs.add(it) }
         tab.session.open(runtime!!)
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
@@ -174,7 +174,7 @@ class BrowserActivity : AppCompatActivity() {
         runtime!!.webExtensionController.ensureBuiltIn("resource://android/assets/messaging/", "logins@trickster.app")
             .accept({ ext ->
                 loginHelper = ext
-                tabs.forEach { linkLoginHelper(it) }
+                tabs.filterNot { it.isPrivate }.forEach { linkLoginHelper(it) }
                 ext?.setMessageDelegate(object : WebExtension.MessageDelegate {
                     override fun onConnect(p: WebExtension.Port) {
                         p.setDelegate(object : WebExtension.PortDelegate {
@@ -225,7 +225,7 @@ class BrowserActivity : AppCompatActivity() {
                     if (isPrivate || !isWeb(request.uri)) null else checkRoute(request.uri)
                 override fun onNewSession(s: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
                     if (tabs.size >= MAX_TABS) { s.loadUri(uri); return null }
-                    val t = Tab(null, openedByPage = true, isPrivate = isPrivate).also { it.url = uri; tabs.add(it); linkLoginHelper(it) }
+                    val t = Tab(null, openedByPage = true, isPrivate = isPrivate).also { it.url = uri; tabs.add(it); if (!it.isPrivate) linkLoginHelper(it) }
                     Handler(Looper.getMainLooper()).post { if (t in tabs) select(t) }
                     return GeckoResult.fromValue(t.session)   // the engine opens this one itself
                 }
@@ -304,9 +304,9 @@ class BrowserActivity : AppCompatActivity() {
         showProgress(); updateTabsButton()
     }
 
-    private fun newTab(url: String, isPrivate: Boolean = false) {
+    private fun newTab(url: String, isPrivate: Boolean = profile.json.optJSONObject("settings")?.optBoolean("private_browsing", false) ?: false) {
         if (tabs.size >= MAX_TABS) { toast("Close a tab first. The limit is $MAX_TABS."); return }
-        select(Tab(url, isPrivate = isPrivate).also { tabs.add(it); linkLoginHelper(it) })
+        select(Tab(url, isPrivate = isPrivate).also { tabs.add(it); if (!it.isPrivate) linkLoginHelper(it) })
     }
 
     private fun closeTab(t: Tab) {
