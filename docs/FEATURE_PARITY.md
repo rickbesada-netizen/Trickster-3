@@ -68,7 +68,8 @@ Trickster 3 combines the user's existing Profile Browser and Trickster 2 feature
 ### Stage 1 — Profile Browser parity
 - Windows desktop profile CRUD, rename/group/duplicate/delete and Firefox launching.
 - Android GeckoView multi-profile CRUD, profile switching, tabs, private browsing profiles and session-related tools.
-- Windows/macOS profile-level private browsing mode.
+- Windows/macOS profile-level private browsing mode and disposable temporary profiles with browser-data cleanup on exit.
+- Android temporary private profiles are erased after Gecko shuts down; stale temporary profiles are cleaned when the manager resumes.
 - Persistent per-profile Gecko storage.
 - Tabs, bookmarks, history, saved sessions and downloads.
 - Temporary profiles and safe deletion/reset.
