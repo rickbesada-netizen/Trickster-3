@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .backups import create_backup, restore_backup
+from .api_server import start_api_server
 from .cloud_sync import CloudSync
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .fingerprints import apply_device_preset, available_locales, available_presets
@@ -29,6 +30,7 @@ class TricksterWindow:
         self.selected_id: str | None = None
         self.platform = "windows" if platform.system() == "Windows" else "macos"
         self.cloud = CloudSync()
+        self.api_server = None
 
         header = ttk.Frame(root, padding=14)
         header.pack(fill="x")
@@ -60,7 +62,7 @@ class TricksterWindow:
             ("Delete", self.delete), ("Private mode", self.private_mode), ("Fingerprint", self.fingerprint),
             ("Proxy", self.proxy), ("Export config", self.export),
             ("Import config", self.import_config), ("Encrypted backup", self.backup),
-            ("Restore backup", self.restore), ("Cloud sign in", self.cloud_sign_in), ("Sync profiles", self.cloud_sync), ("Sign out", self.cloud_sign_out), ("Diagnostics", self.diagnostics), ("Check updates", self.check_updates), ("Launch Firefox", self.launch),
+            ("Restore backup", self.restore), ("Automation API", self.automation_api), ("Cloud sign in", self.cloud_sign_in), ("Sync profiles", self.cloud_sync), ("Sign out", self.cloud_sign_out), ("Diagnostics", self.diagnostics), ("Check updates", self.check_updates), ("Launch Firefox", self.launch),
         )
         for label, command in buttons:
             ttk.Button(actions, text=label, command=command).pack(side="left", padx=(0, 5), pady=3)
@@ -294,6 +296,26 @@ class TricksterWindow:
             self.selected_id = profile["id"]; self.refresh()
             self.status.set(f"Restored {profile['name']} as a separate profile.")
         except Exception as exc: messagebox.showerror("Restore backup", str(exc), parent=self.root)
+
+    def automation_api(self) -> None:
+        if self.api_server is not None:
+            self.api_server.shutdown()
+            self.api_server.server_close()
+            self.api_server = None
+            self.status.set("Local automation API stopped.")
+            return
+        try:
+            self.api_server, token = start_api_server()
+            messagebox.showinfo(
+                "Trickster 3 local automation API",
+                "API started on http://127.0.0.1:8765\\n\\n"
+                "Authorization: Bearer " + token + "\\n\\n"
+                "This API accepts connections only from this computer. Keep the token private.",
+                parent=self.root,
+            )
+            self.status.set("Local automation API running on 127.0.0.1:8765")
+        except Exception as exc:
+            messagebox.showerror("Automation API", str(exc), parent=self.root)
 
     def cloud_sign_in(self) -> None:
         email = simpledialog.askstring("Trickster account", "Email address:", parent=self.root)
