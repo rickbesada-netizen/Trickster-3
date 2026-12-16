@@ -67,8 +67,8 @@ def apply_device_preset(
     if locale is None:
         raise ValueError(f"Unknown locale preset: {locale_label}")
 
-    settings = profile.setdefault("settings", {})
-    fingerprint = profile.setdefault("fingerprint", {})
+    settings = dict(profile.setdefault("settings", {}))
+    fingerprint = dict(profile.setdefault("fingerprint", {}))
     if platform == "android":
         viewport = preset["viewport"]
         settings["screen"] = {
@@ -132,5 +132,6 @@ def apply_device_preset(
             "canvas_mode", "audio_mode", "webrtc_policy"
         )},
     }
-    profile["template_id"] = fingerprint["device_preset_id"]
+    # Device-specific settings live only in this platform's record. Shared
+    # proxy/privacy/profile settings remain in the top-level profile.
     return profile
