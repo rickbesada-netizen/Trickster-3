@@ -1,5 +1,5 @@
 [Setup]
-AppId={{A3B3E0C9-2F31-4D95-9B3A-TRICKSTER3}}
+AppId={{A3B3E0C9-2F31-4D95-9B3A-000000000003}}
 AppName=Trickster 3
 AppVersion=3.0
 AppPublisher=Trickster
