@@ -311,16 +311,16 @@ class MainActivity : AppCompatActivity() {
                     .setMessage("This permanently deletes its logins, saved passwords, bookmarks and website data from this phone." +
                         if (p.cloudId != null) " It stays in your Trickster account and in Trickster 2." else "")
                     .setPositiveButton("Delete") { _, _ -> whenClosed { attempt { profiles.delete(p.id); CloudSync.take(this, p.id); if (p.cloudId != null) sync.forget(p.id) } } }.setNegativeButton("Cancel", null).show()
-                9 -> createFullBackup(p)
-                10 -> fullBackupOpen.launch(arrayOf("application/octet-stream", "*/*"))
-                11 -> attempt {
+                8 -> createFullBackup(p)
+                9 -> fullBackupOpen.launch(arrayOf("application/octet-stream", "*/*"))
+                10 -> attempt {
                     profiles.edit(p.id) { o ->
                         val settings = o.optJSONObject("settings") ?: org.json.JSONObject().also { o.put("settings", it) }
                         settings.put("private_browsing", !settings.optBoolean("private_browsing", false))
                     }
                     toast("Private browsing setting saved. Reopen this profile to apply it.")
                 }
-                12 -> webrtcDialog(p)
+                11 -> webrtcDialog(p)
             }
         }.setNegativeButton("Close", null).show()
     }
