@@ -93,7 +93,7 @@ def restore_backup(source: str | Path, password: str, new_name: str | None = Non
         staging = Path(tempfile.mkdtemp(prefix=".restore-", dir=PROFILE_ROOT))
         try:
             for name in names:
-                if name.endswith("/"):
+                if name.endswith("/") or name == "proxy-password.txt":
                     continue
                 target = staging.joinpath(*Path(name).parts)
                 target.parent.mkdir(parents=True, exist_ok=True)
