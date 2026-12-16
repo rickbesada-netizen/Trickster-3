@@ -62,7 +62,7 @@ Trickster 3 combines the user's existing Profile Browser and Trickster 2 feature
 - Trickster 2 device catalogue imported and shared across Windows and Android builds.
 - Shared profile schema and capability reporting.
 - Windows Firefox launcher with persistent per-profile Firefox directories.
-- Android GeckoView shell plus persistent profile catalogue (create, list, duplicate, delete); runtime data isolation remains outstanding.
+- Android GeckoView multi-profile browser with a persistent profile catalogue and separate Gecko profile storage for each profile.
 - CI for Windows tests and Android debug APK.
 
 ### Stage 1 — Profile Browser parity
