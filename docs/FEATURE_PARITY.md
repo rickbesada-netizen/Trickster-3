@@ -85,7 +85,8 @@ Trickster 3 combines the user's existing Profile Browser and Trickster 2 feature
 - Diagnostics and profile health/consistency reports.
 
 ### Stage 3 — Data portability and sync
-- Windows: JSON config import/export plus password-encrypted full-folder backups including Firefox profile data.
+- Windows/macOS/Android: portable JSON profile config import/export with profile-ID preservation when the ID is free. The shared bundle carries each platform's independent fingerprint settings, but not cookies, browser databases or saved passwords.
+- Windows/macOS: password-encrypted full-folder backups including Firefox profile data.
 - Android: password-encrypted full-profile archives including Gecko profile files, bookmarks, history, tab sets, saved logins and proxy credentials; restore creates a new local profile and re-encrypts secrets with the receiving device's Android Keystore.
 - Android cloud profile metadata/config sync is present; conflict-aware cross-platform sync and safe session transfer still need verification.
 - Session transfer using supported browser export mechanisms; never copy a live profile database between OSes.
