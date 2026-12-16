@@ -63,7 +63,7 @@ class TricksterWindow:
         actions = ttk.Frame(root, padding=(14, 6))
         actions.pack(fill="x")
         buttons = (
-            ("New profile", self.create), ("Rename", self.rename),
+            ("New profile", self.create), ("Temporary private", self.create_temporary), ("Rename", self.rename),
             ("Group", self.group), ("Duplicate", self.duplicate),
             ("Delete", self.delete), ("Private mode", self.private_mode), ("Fingerprint", self.fingerprint),
             ("Proxy", self.proxy), ("Export config", self.export),
