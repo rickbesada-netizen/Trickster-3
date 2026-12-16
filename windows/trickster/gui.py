@@ -10,6 +10,8 @@ from .backups import create_backup, restore_backup
 from .fingerprints import apply_device_preset, available_locales, available_presets
 from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox
+from .updater import available_update, download_and_open
+from .version import BUILD_NUMBER, VERSION
 from .profiles import (
     create_profile, delete_profile, duplicate_profile, export_profile,
     import_profile, list_profiles, load_profile, save_profile,
@@ -55,7 +57,7 @@ class TricksterWindow:
             ("Delete", self.delete), ("Fingerprint", self.fingerprint),
             ("Proxy", self.proxy), ("Export config", self.export),
             ("Import config", self.import_config), ("Encrypted backup", self.backup),
-            ("Restore backup", self.restore), ("Diagnostics", self.diagnostics), ("Launch Firefox", self.launch),
+            ("Restore backup", self.restore), ("Diagnostics", self.diagnostics), ("Check updates", self.check_updates), ("Launch Firefox", self.launch),
         )
         for label, command in buttons:
             ttk.Button(actions, text=label, command=command).pack(side="left", padx=(0, 5), pady=3)
@@ -93,7 +95,7 @@ class TricksterWindow:
             self.tree.insert("", "end", iid=profile["id"], values=(profile.get("group", "General"), proxy_text, device, updated), text=profile["name"])
         if selected and self.tree.exists(selected):
             self.tree.selection_set(selected)
-        self.status.set(f"{len(profiles)} profile(s) · {self.platform.title()} · double-click a profile to launch")
+        self.status.set(f"Trickster {VERSION} · build {BUILD_NUMBER} · {len(profiles)} profile(s) · {self.platform.title()}")
 
     def create(self) -> None:
         name = simpledialog.askstring("New profile", "Profile name:", parent=self.root)
