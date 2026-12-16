@@ -10,6 +10,7 @@ from typing import Any
 
 import keyring
 
+from .credentials import delete_proxy_password, set_proxy_password
 from .profiles import PROFILE_ROOT, create_profile, list_profiles, save_profile
 
 SERVICE = "Trickster3.Cloud"
@@ -190,6 +191,18 @@ class CloudSync:
             profile["cloud_stamp"] = stamp
             if row.get("proxy") and (row["proxy"].get("password") or row["proxy"].get("username")):
                 profile["proxy_auth_status"] = "Credentials from the account are not applied by the desktop Firefox adapter yet."
+            remote_proxy = row.get("proxy") or {}
+            remote_password = str(remote_proxy.get("password") or "")
+            if proxy and proxy.get("type") == "http" and proxy.get("username") and remote_password:
+                set_proxy_password(identifier, remote_password)
+                proxy["password_ref"] = identifier
+                profile.pop("proxy_auth_status", None)
+            else:
+                delete_proxy_password(identifier)
+                if proxy and (remote_password or proxy.get("username")):
+                    profile["proxy_auth_status"] = "Authenticated proxy details are present in the account, but this proxy type cannot use them in the desktop build."
+                else:
+                    profile.pop("proxy_auth_status", None)
             profile.setdefault("settings", {})["proxy"] = proxy
             profile.setdefault("sync", {}).update({"enabled": True})
             save_profile(profile)
