@@ -115,6 +115,7 @@ class MainActivity : AppCompatActivity() {
 
         val tools = bar()
         tools.addView(Ui.small(this, "+ New profile", true) { create() })
+        tools.addView(Ui.small(this, "Temporary private", false) { createTemporary() })
         search = compact("Search NO., name or client")
         search.addTextChangedListener(object : android.text.TextWatcher {
             override fun afterTextChanged(e: android.text.Editable?) { limit = PAGE; render() }
@@ -394,6 +395,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun create() = ask("New profile", "Name", "") { profiles.create(it) }
+
+    private fun createTemporary() {
+        attempt {
+            val p = profiles.create("Temporary private profile")
+            profiles.edit(p.id) { o ->
+                val settings = o.optJSONObject("settings") ?: org.json.JSONObject().also { o.put("settings", it) }
+                settings.put("temporary", true).put("private_browsing", true)
+            }
+            open(p.id, null)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::profiles.isInitialized && ::status.isInitialized && profiles.list().any {
+            it.json.optJSONObject("settings")?.optBoolean("temporary", false) == true
+        }) {
+            whenClosed { profiles.cleanupTemporary(); reload() }
+        }
+    }
 
     private fun ask(title: String, hint: String, value: String, then: (String) -> Unit) {
         val e = EditText(this).apply { this.hint = hint; setText(value); setSingleLine(true); setSelection(text.length) }
