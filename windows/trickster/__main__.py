@@ -20,6 +20,7 @@ def main() -> int:
     create.add_argument("--id")
 
     commands.add_parser("list", help="List saved profiles")
+    commands.add_parser("gui", help="Open the Trickster desktop interface")
 
     launch = commands.add_parser("launch", help="Launch Firefox using a saved profile")
     launch.add_argument("profile_id")
