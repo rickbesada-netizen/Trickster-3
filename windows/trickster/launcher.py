@@ -142,9 +142,15 @@ def _find_firefox() -> str:
     raise FileNotFoundError("Mozilla Firefox was not found. Install Firefox or add it to PATH.")
 
 
+def _ensure_profile_closed(data_dir: Path) -> None:
+    if any((data_dir / name).exists() for name in ("parent.lock", ".parentlock", "lock")):
+        raise RuntimeError("This profile is already open in Firefox. Close it before launching or inspecting it again.")
+
+
 def open_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> subprocess.Popen:
     """Launch normal Firefox directly, without WebDriver automation being exposed to websites."""
     options, settings, width, height, data_dir = _options_for_profile(profile, firefox_binary)
+    _ensure_profile_closed(data_dir)
     proxy = settings.get("proxy") or {}
     if proxy.get("password_ref"):
         raise RuntimeError("Authenticated proxy profiles must use the managed WebDriver launch so proxy credentials can be supplied.")
@@ -169,7 +175,8 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
 
     Normal browsing uses open_firefox() directly so navigator.webdriver is not enabled.
     """
-    options, settings, width, height, _data_dir = _options_for_profile(profile, firefox_binary)
+    options, settings, width, height, data_dir = _options_for_profile(profile, firefox_binary)
+    _ensure_profile_closed(data_dir)
     driver = webdriver.Firefox(service=Service(), options=options)
     try:
         proxy = settings.get("proxy") or {}
