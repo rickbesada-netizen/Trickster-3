@@ -17,4 +17,4 @@ where = ["."]
 include = ["trickster*"]
 
 [tool.setuptools.package-data]
-trickster = ["device-catalogue.json"]
+trickster = ["device-catalogue.json", "cloud_config.json"]
