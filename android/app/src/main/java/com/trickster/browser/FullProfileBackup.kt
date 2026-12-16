@@ -29,13 +29,15 @@ object FullProfileBackup {
             add("saved-logins.json", PasswordStore(context, profileId).exportText().toByteArray(Charsets.UTF_8))
             add("proxy-logins.json", PasswordStore(context, "proxy_$profileId").exportText().toByteArray(Charsets.UTF_8))
             if (root.exists()) root.walkTopDown().filter { it.isFile && it.name !in setOf("parent.lock", ".parentlock", "lock") }.forEach { file ->
-                add("gecko/" + file.relativeTo(root).invariantSeparatorsPath, file.readBytes())
+                add("gecko/" + file.relativeTo(root).path.replace(File.separatorChar, '/'), file.readBytes())
             }
         }
+        check(buffer.size().toLong() <= MAX_ARCHIVE_BYTES) { "This profile is too large to back up on this device." }
         return Backup.lockBytes(buffer.toByteArray(), password)
     }
 
     fun restore(context: Context, profiles: Profiles, encrypted: ByteArray, password: String): Profile {
+        require(encrypted.size.toLong() <= MAX_ARCHIVE_BYTES + 1024L * 1024L) { "This backup is too large to restore on this device." }
         val archive = Backup.unlockBytes(encrypted, password)
         require(archive.size.toLong() <= MAX_ARCHIVE_BYTES) { "This backup is too large to restore on this device." }
         val files = LinkedHashMap<String, ByteArray>()
