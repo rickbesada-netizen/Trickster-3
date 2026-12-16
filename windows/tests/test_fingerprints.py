@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-from trickster.fingerprints import apply_device_preset, available_locales, available_presets
+from trickster.fingerprints import apply_device_preset, available_locales, available_presets, load_catalogue
 from trickster.profiles import create_profile
 
 
@@ -24,6 +24,7 @@ class FingerprintCatalogueTests(unittest.TestCase):
         self.assertEqual(len(available_presets("android", "phone")), 20)
         self.assertEqual(len(available_presets("android", "tablet")), 5)
         self.assertGreaterEqual(len(available_locales()), 30)
+        self.assertEqual(set(load_catalogue()["templates"]), {"windows_desktop_nvidia", "windows_laptop_intel", "macos_desktop"})
 
     def test_android_preset_creates_distinct_profile_fingerprint(self):
         profile = create_profile("Android test", "android_test")
