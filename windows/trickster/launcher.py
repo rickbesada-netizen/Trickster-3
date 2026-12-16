@@ -95,7 +95,7 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
         proxy_type = str(proxy.get("type", "http")).lower()
         host = str(proxy.get("host", "")).strip()
         port = int(proxy.get("port", 0))
-        if proxy_type not in ("http", "ssl", "socks4", "socks5"):
+        if proxy_type not in ("http", "https", "ssl", "socks4", "socks5"):
             raise ValueError(f"Unsupported proxy protocol {proxy_type!r}. Firefox will not fall back to a direct connection.")
         if not host or not 1 <= port <= 65535:
             raise ValueError("The proxy host or port is invalid. Firefox will not start with a broken proxy.")
@@ -103,7 +103,7 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
         options.set_preference("network.proxy.failover_direct", False)
         options.set_preference("network.proxy.allow_bypass", False)
         options.set_preference("network.proxy.no_proxies_on", "")
-        if proxy_type in ("http", "ssl"):
+        if proxy_type in ("http", "https", "ssl"):
             options.set_preference("network.proxy.http", host)
             options.set_preference("network.proxy.http_port", port)
             options.set_preference("network.proxy.ssl", host)
