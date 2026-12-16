@@ -296,7 +296,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun actions(p: Profile) {
-        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate", "Delete", "Encrypted full backup", "Restore encrypted backup")) { _, i ->
+        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate", "Delete", "Encrypted full backup", "Restore encrypted backup", "Private browsing profile: " + if (p.json.optJSONObject("settings")?.optBoolean("private_browsing", false) == true) "on" else "off")) { _, i ->
             when (i) {
                 0 -> openFirst(p)
                 1 -> open(p.id, null, true)
@@ -313,6 +313,13 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton("Delete") { _, _ -> whenClosed { attempt { profiles.delete(p.id); CloudSync.take(this, p.id); if (p.cloudId != null) sync.forget(p.id) } } }.setNegativeButton("Cancel", null).show()
                 9 -> createFullBackup(p)
                 10 -> fullBackupOpen.launch(arrayOf("application/octet-stream", "*/*"))
+                11 -> attempt {
+                    profiles.edit(p.id) { o ->
+                        val settings = o.optJSONObject("settings") ?: org.json.JSONObject().also { o.put("settings", it) }
+                        settings.put("private_browsing", !settings.optBoolean("private_browsing", false))
+                    }
+                    toast("Private browsing setting saved. Reopen this profile to apply it.")
+                }
             }
         }.setNegativeButton("Close", null).show()
     }
