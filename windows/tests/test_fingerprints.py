@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trickster.fingerprints import apply_device_preset, available_locales, available_presets, load_catalogue
-from trickster.profiles import create_profile
+from trickster.profiles import create_profile, duplicate_profile, save_profile
 
 
 class FingerprintCatalogueTests(unittest.TestCase):
@@ -51,6 +51,16 @@ class FingerprintCatalogueTests(unittest.TestCase):
         self.assertEqual(android["settings"]["locale"], "en-AU")
         self.assertEqual(windows["settings"]["timezone_id"], "Australia/Sydney")
         self.assertNotEqual(android["fingerprint"]["canvas_seed"], windows["fingerprint"]["canvas_seed"])
+
+    def test_duplicate_keeps_device_but_gets_fresh_fingerprint_seed(self):
+        profile = create_profile("Seed source", "seed_source")
+        apply_device_preset(profile, "android", "phone", "Samsung Galaxy S24 Ultra", "Melbourne, AU")
+        save_profile(profile)
+        duplicate = duplicate_profile("seed_source")
+        source_seed = profile["platform_fingerprints"]["android"]["fingerprint"]["canvas_seed"]
+        duplicate_seed = duplicate["platform_fingerprints"]["android"]["fingerprint"]["canvas_seed"]
+        self.assertEqual(duplicate["platform_fingerprints"]["android"]["settings"]["device_model"], "Samsung Galaxy S24 Ultra")
+        self.assertNotEqual(source_seed, duplicate_seed)
 
     def test_ios_is_rejected_for_gecko(self):
         profile = create_profile("iOS test", "ios_test")
