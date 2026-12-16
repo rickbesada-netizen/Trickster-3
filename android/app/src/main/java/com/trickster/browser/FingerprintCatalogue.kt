@@ -35,7 +35,12 @@ object FingerprintCatalogue {
         val seed = SecureRandom().nextInt(Int.MAX_VALUE - 1) + 1
 
         profiles.edit(profileId) { profile ->
-            val settings = profile.optJSONObject("settings") ?: JSONObject().also { profile.put("settings", it) }
+            val allPlatforms = profile.optJSONObject("platform_fingerprints")
+                ?: JSONObject().also { profile.put("platform_fingerprints", it) }
+            val platformConfig = allPlatforms.optJSONObject("android")
+                ?: JSONObject().also { allPlatforms.put("android", it) }
+            val settings = platformConfig.optJSONObject("settings")
+                ?: JSONObject().also { platformConfig.put("settings", it) }
             settings.put("device_platform", "android")
                 .put("device_class", deviceClass)
                 .put("device_model", modelLabel)
@@ -55,7 +60,8 @@ object FingerprintCatalogue {
                 .put("hardware_concurrency", device.getInt("hardware_concurrency"))
                 .put("device_memory_gb", device.getInt("device_memory")))
 
-            val fp = profile.optJSONObject("fingerprint") ?: JSONObject().also { profile.put("fingerprint", it) }
+            val fp = platformConfig.optJSONObject("fingerprint")
+                ?: JSONObject().also { platformConfig.put("fingerprint", it) }
             fp.put("device_platform", "android")
                 .put("device_class", deviceClass)
                 .put("device_model", modelLabel)
