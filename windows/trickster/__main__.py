@@ -5,11 +5,14 @@ import json
 import sys
 
 from .launcher import launch_firefox
-from .profiles import create_profile, list_profiles, load_profile
+from .profiles import (
+    create_profile, delete_profile, duplicate_profile, export_profile,
+    import_profile, list_profiles, load_profile,
+)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="trickster", description="Trickster 3 Firefox profile manager")
+    parser = argparse.ArgumentParser(prog="trickster", description="Trickster 3 Gecko profile manager")
     commands = parser.add_subparsers(dest="command", required=True)
 
     create = commands.add_parser("create", help="Create an isolated Gecko profile")
@@ -22,6 +25,22 @@ def main() -> int:
     launch.add_argument("profile_id")
     launch.add_argument("--firefox")
 
+    duplicate = commands.add_parser("duplicate", help="Duplicate a profile configuration")
+    duplicate.add_argument("profile_id")
+    duplicate.add_argument("--name")
+
+    delete = commands.add_parser("delete", help="Delete a profile and its local browser data")
+    delete.add_argument("profile_id")
+    delete.add_argument("--keep-data", action="store_true")
+
+    export = commands.add_parser("export", help="Export profile configuration (not cookies)")
+    export.add_argument("profile_id")
+    export.add_argument("destination")
+
+    imp = commands.add_parser("import", help="Import a profile configuration as a new profile")
+    imp.add_argument("source")
+    imp.add_argument("--name")
+
     args = parser.parse_args()
     try:
         if args.command == "create":
@@ -32,14 +51,21 @@ def main() -> int:
             profile = load_profile(args.profile_id)
             print(f"Launching Firefox profile: {profile['name']}")
             driver = launch_firefox(profile, args.firefox)
-            print("Firefox is running. Press Ctrl+C here to close this session.")
+            print("Firefox is running. Press Enter here to close this session.")
             try:
                 driver.get("about:blank")
-                while True:
-                    input("Press Enter to close Firefox...")
-                    break
+                input()
             finally:
                 driver.quit()
+        elif args.command == "duplicate":
+            print(json.dumps(duplicate_profile(args.profile_id, args.name), indent=2))
+        elif args.command == "delete":
+            delete_profile(args.profile_id, delete_browser_data=not args.keep_data)
+            print(f"Deleted profile {args.profile_id}.")
+        elif args.command == "export":
+            print(export_profile(args.profile_id, args.destination))
+        elif args.command == "import":
+            print(json.dumps(import_profile(args.source, args.name), indent=2))
         return 0
     except KeyboardInterrupt:
         return 130
