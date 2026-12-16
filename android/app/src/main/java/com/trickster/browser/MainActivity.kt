@@ -308,8 +308,6 @@ class MainActivity : AppCompatActivity() {
         for (p in shown.take(limit)) {
             val name = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             name.addView(Ui.text(this, p.name, 14f, Ui.TEXT, true))
-            val androidFp = p.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")?.optJSONObject("fingerprint")
-            val deviceLabel = androidFp?.optString("device_model", "") ?: ""
             val androidConfig = p.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")
             val androidSettings = androidConfig?.optJSONObject("settings")
             val deviceLabel = androidSettings?.optString("device_model", "") ?: ""
