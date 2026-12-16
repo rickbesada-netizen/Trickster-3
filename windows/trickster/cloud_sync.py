@@ -192,7 +192,9 @@ class CloudSync:
             if row.get("proxy") and (row["proxy"].get("password") or row["proxy"].get("username")):
                 profile["proxy_auth_status"] = "Credentials from the account are not applied by the desktop Firefox adapter yet."
             remote_proxy = row.get("proxy") or {}
-            remote_password = str(remote_proxy.get("password") or "")
+            remote_server = str(remote_proxy.get("server") or "")
+            embedded_password = urllib.parse.urlsplit(remote_server if "://" in remote_server else "http://" + remote_server).password
+            remote_password = str(remote_proxy.get("password") or urllib.parse.unquote(embedded_password or ""))
             if proxy and proxy.get("type") == "http" and proxy.get("username") and remote_password:
                 set_proxy_password(identifier, remote_password)
                 proxy["password_ref"] = identifier
