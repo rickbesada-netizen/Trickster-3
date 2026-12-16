@@ -67,7 +67,7 @@ def main() -> int:
                 driver = launch_firefox(profile, args.firefox)
                 print("Firefox is running with authenticated proxy support. Press Enter to close this session.")
                 try:
-                    driver.get("about:blank")
+                    driver.get(profile.get("start_url") or "about:blank")
                     input()
                 finally:
                     driver.quit()
