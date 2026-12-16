@@ -9,7 +9,6 @@ from urllib.parse import unquote, urlparse
 
 import keyring
 
-from .credentials import delete_proxy_password
 from .launcher import open_firefox
 from .profiles import create_profile, delete_profile, duplicate_profile, list_profiles, load_profile
 
@@ -68,7 +67,9 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                 profile_id = unquote(path.split("/", 1)[1])
                 try:
                     p = load_profile(profile_id)
-                    p.get("settings", {}).get("proxy", {}).pop("password_ref", None)
+                    proxy = p.get("settings", {}).get("proxy")
+                    if proxy:
+                        proxy.pop("password_ref", None)
                     self.send_json(200, p)
                 except FileNotFoundError:
                     self.send_json(404, {"error": "Profile not found"})
