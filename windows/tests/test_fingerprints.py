@@ -1,10 +1,22 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from trickster.fingerprints import apply_device_preset, available_locales, available_presets
 from trickster.profiles import create_profile
 
 
 class FingerprintCatalogueTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.patch = patch("trickster.profiles.PROFILE_ROOT", Path(self.temp.name) / "Profiles")
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.temp.cleanup()
+
     def test_trickster2_device_catalogue_is_available(self):
         self.assertGreaterEqual(len(available_presets("windows", "desktop")), 40)
         self.assertGreaterEqual(len(available_presets("macos", "laptop")), 10)
