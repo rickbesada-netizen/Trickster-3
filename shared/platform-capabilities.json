@@ -33,7 +33,8 @@
         "live_fingerprint_diagnostics": "implemented_foundation",
         "desktop_update_check": "implemented_foundation",
         "installer_build": "implemented_foundation",
-        "account_profile_import": "implemented_foundation"
+        "account_profile_import": "implemented_foundation",
+        "profile_private_browsing": "implemented_foundation"
       }
     },
     "android": {
@@ -61,7 +62,8 @@
         "fingerprint_catalogue": "implemented_foundation",
         "encrypted_full_profile_backup_restore": "implemented_foundation",
         "live_device_diagnostics": "implemented_foundation",
-        "account_profile_import": "implemented_foundation"
+        "account_profile_import": "implemented_foundation",
+        "profile_private_browsing": "implemented_foundation"
       }
     },
     "ios": {
@@ -102,7 +104,8 @@
         "live_fingerprint_diagnostics": "implemented_foundation",
         "desktop_update_check": "implemented_foundation",
         "app_packaging": "implemented_foundation",
-        "account_profile_import": "implemented_foundation"
+        "account_profile_import": "implemented_foundation",
+        "profile_private_browsing": "implemented_foundation"
       }
     }
   },
