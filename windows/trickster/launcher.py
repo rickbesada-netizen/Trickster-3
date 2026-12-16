@@ -51,9 +51,9 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
             options.set_preference("network.proxy.socks_version", 5 if proxy_type == "socks5" else 4)
         options.set_preference("network.proxy.no_proxies_on", "")
 
-    window = settings.get("window", {})
-    width = int(window.get("width", 1280))
-    height = int(window.get("height", 800))
+    screen = settings.get("screen", {})
+    width = int(screen.get("width", 1280))
+    height = int(screen.get("height", 800))
 
     if firefox_binary:
         options.binary_location = str(Path(firefox_binary))
