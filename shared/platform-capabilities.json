@@ -35,7 +35,8 @@
         "installer_build": "implemented_foundation",
         "account_profile_import": "implemented_foundation",
         "profile_private_browsing": "implemented_foundation",
-        "local_automation_api": "implemented_foundation"
+        "local_automation_api": "implemented_foundation",
+        "desktop_app_pin_lock": "implemented_foundation"
       }
     },
     "android": {
@@ -107,7 +108,8 @@
         "app_packaging": "implemented_foundation",
         "account_profile_import": "implemented_foundation",
         "profile_private_browsing": "implemented_foundation",
-        "local_automation_api": "implemented_foundation"
+        "local_automation_api": "implemented_foundation",
+        "desktop_app_pin_lock": "implemented_foundation"
       }
     }
   },
