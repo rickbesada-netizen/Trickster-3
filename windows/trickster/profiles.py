@@ -167,6 +167,9 @@ def delete_profile(profile_id: str, delete_browser_data: bool = True) -> None:
     folder = profile_path(profile_id)
     if not folder.exists():
         raise FileNotFoundError(f"No Trickster profile named {profile_id!r}.")
+    for data_dir in (folder / "firefox-data", TEMP_PROFILE_ROOT / profile_id):
+        if any((data_dir / name).exists() for name in ("parent.lock", ".parentlock", "lock")):
+            raise RuntimeError("Close this profile's Firefox window before deleting it.")
     delete_proxy_password(profile_id)
     shutil.rmtree(TEMP_PROFILE_ROOT / profile_id, ignore_errors=True)
     if delete_browser_data:
