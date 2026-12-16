@@ -37,7 +37,8 @@ Trickster 2's fingerprint_injection.js and Chrome user-agent strings target Chro
 | Device memory | Stored as reference; not overridden | Stored as reference; not overridden |
 | Fonts | Catalogue metadata; OS font inventory is unchanged | Catalogue metadata; OS font inventory is unchanged |
 | Timezone / geolocation | Stored; runtime override not implemented | Stored; runtime override not implemented |
-| Canvas/audio seeded noise | Seed stored; not applied | Seed stored; not applied |
+| Canvas/audio seeded noise | Custom seeds stored; not applied | Custom seeds stored; not applied |
+| Built-in Gecko fingerprint resistance | Optional native Firefox protection | Optional native GeckoView protection |
 | WebRTC | Existing proxy privacy preferences | Existing proxy privacy preferences |
 
 macOS presets are included for a future native macOS Firefox build. iOS entries are retained as reference data only: iOS browsers are required to use Apple's WebKit engine, so they cannot be treated as Gecko profiles. No platform is described as having identical fingerprints merely because the profile settings are shared.
