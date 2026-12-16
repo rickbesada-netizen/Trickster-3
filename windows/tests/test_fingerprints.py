@@ -29,15 +29,16 @@ class FingerprintCatalogueTests(unittest.TestCase):
     def test_android_preset_creates_distinct_profile_fingerprint(self):
         profile = create_profile("Android test", "android_test")
         apply_device_preset(profile, "android", "phone", "Samsung Galaxy S24 Ultra", "Melbourne, AU")
-        self.assertEqual(profile["settings"]["device_model"], "Samsung Galaxy S24 Ultra")
-        self.assertEqual(profile["settings"]["screen"]["width"], 412)
-        self.assertEqual(profile["settings"]["hardware"]["hardware_concurrency"], 8)
-        self.assertEqual(profile["settings"]["locale"], "en-AU")
-        self.assertEqual(profile["fingerprint"]["device_platform"], "android")
-        self.assertIsNone(profile["settings"]["user_agent"])
-        self.assertEqual(profile["fingerprint"]["canvas_mode"], "native")
-        self.assertEqual(profile["platform_fingerprints"]["android"]["settings"]["device_model"], "Samsung Galaxy S24 Ultra")
-        self.assertEqual(profile["platform_fingerprints"]["android"]["fingerprint"]["device_model"], "Samsung Galaxy S24 Ultra")
+        android = profile["platform_fingerprints"]["android"]
+        self.assertEqual(android["settings"]["device_model"], "Samsung Galaxy S24 Ultra")
+        self.assertEqual(android["settings"]["screen"]["width"], 412)
+        self.assertEqual(android["settings"]["hardware"]["hardware_concurrency"], 8)
+        self.assertEqual(android["settings"]["locale"], "en-AU")
+        self.assertIsNone(android["settings"]["user_agent"])
+        self.assertEqual(android["fingerprint"]["device_platform"], "android")
+        self.assertEqual(android["fingerprint"]["canvas_mode"], "native")
+        self.assertNotIn("device_model", profile["settings"])
+        self.assertNotIn("device_platform", profile["fingerprint"])
 
     @unittest.skipUnless(sys.platform == "win32", "Windows runtime preset is tested on Windows CI")
     def test_same_profile_keeps_independent_windows_and_android_fingerprints(self):
