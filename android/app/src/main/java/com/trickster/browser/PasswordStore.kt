@@ -64,6 +64,23 @@ class PasswordStore(ctx: Context, profileId: String) {
         val a = read(); return Array(a.length()) { entry(a.getJSONObject(it)) }
     }
 
+    /** Export is only embedded inside a password-encrypted full-profile archive. */
+    fun exportText(): String {
+        val rows = JSONArray()
+        all().forEach { login ->
+            rows.put(JSONObject().put("guid", login.guid ?: "").put("origin", login.origin)
+                .put("form", login.formActionOrigin ?: "").put("realm", login.httpRealm ?: "")
+                .put("user", login.username).put("pass", login.password))
+        }
+        return rows.toString()
+    }
+
+    /** Re-encrypt imported logins with this device's Android Keystore key. */
+    fun importText(text: String) {
+        val rows = JSONArray(text)
+        for (i in 0 until rows.length()) save(entry(rows.getJSONObject(i)))
+    }
+
     fun save(l: Autocomplete.LoginEntry) {
         val a = read()
         for (i in 0 until a.length()) {
