@@ -206,7 +206,6 @@ class TricksterWindow:
         def apply():
             try:
                 apply_device_preset(profile, self.platform, device_class.get(), preset.get(), locale.get())
-                profile.setdefault("fingerprint", {})["webrtc_policy"] = webrtc.get()
                 profile.setdefault("platform_fingerprints", {}).setdefault(self.platform, {}).setdefault("fingerprint", {})["webrtc_policy"] = webrtc.get()
                 save_profile(profile)
                 dialog.destroy(); self.refresh()
