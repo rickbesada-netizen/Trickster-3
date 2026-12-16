@@ -22,7 +22,11 @@
         "font_inventory": "not_implemented",
         "webrtc_policy": "not_implemented",
         "extensions": "not_implemented",
-        "automation": "foundation"
+        "automation": "foundation",
+        "tracker_protection": "implemented_foundation",
+        "third_party_cookie_blocking": "implemented_foundation",
+        "mixed_content_blocking": "partial",
+        "socks5_remote_dns": "implemented_foundation"
       }
     },
     "android": {
