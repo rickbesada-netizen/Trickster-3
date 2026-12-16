@@ -10,7 +10,7 @@ from typing import Any
 
 import keyring
 
-from .profiles import create_profile, list_profiles, save_profile
+from .profiles import PROFILE_ROOT, create_profile, list_profiles, save_profile
 
 SERVICE = "Trickster3.Cloud"
 CONFIG = json.loads(files("trickster").joinpath("cloud_config.json").read_text(encoding="utf-8"))
@@ -137,7 +137,6 @@ class CloudSync:
             "type": kind, "host": parsed.hostname, "port": parsed.port or (443 if scheme == "https" else 8080),
             "username": row.get("username") or urllib.parse.unquote(parsed.username or "") or None,
             "password_ref": None,
-            "authentication": "not_supported_by_desktop_adapter" if row.get("password") or parsed.password else None,
         }
 
     def sync_profiles(self) -> dict[str, int]:
@@ -157,11 +156,18 @@ class CloudSync:
 
         local = {p["id"]: p for p in list_profiles()}
         added = updated = 0
+        removed_file = PROFILE_ROOT / ".cloud-removed.json"
+        try:
+            removed = set(json.loads(removed_file.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            removed = set()
         for row in rows:
             remote_name = str(row.get("profile_id") or "").strip()
             if not remote_name:
                 continue
             identifier = self._local_id(org, remote_name)
+            if identifier in removed:
+                continue
             config = row.get("config") or {}
             proxy = self._proxy(row.get("proxy"))
             stamp_source = json.dumps({"name": remote_name, "config": config, "proxy": row.get("proxy")}, sort_keys=True)
@@ -182,7 +188,21 @@ class CloudSync:
             profile["start_url"] = start_url if start_url.startswith(("http://", "https://")) else ""
             profile["cloud_id"] = remote_name
             profile["cloud_stamp"] = stamp
+            if row.get("proxy") and (row["proxy"].get("password") or row["proxy"].get("username")):
+                profile["proxy_auth_status"] = "Credentials from the account are not applied by the desktop Firefox adapter yet."
             profile.setdefault("settings", {})["proxy"] = proxy
             profile.setdefault("sync", {}).update({"enabled": True})
             save_profile(profile)
         return {"added": added, "updated": updated, "total": len(rows)}
+
+    def forget(self, profile_id: str) -> None:
+        PROFILE_ROOT.mkdir(parents=True, exist_ok=True)
+        path = PROFILE_ROOT / ".cloud-removed.json"
+        try:
+            removed = set(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            removed = set()
+        removed.add(profile_id)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(sorted(removed), indent=2), encoding="utf-8")
+        temporary.replace(path)
