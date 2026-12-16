@@ -121,5 +121,16 @@ def apply_device_preset(
         "canvas_mode": "native",
         "audio_mode": "native",
     })
+    profile.setdefault("platform_fingerprints", {})[platform] = {
+        "settings": {key: settings.get(key) for key in (
+            "device_platform", "device_class", "device_model", "screen", "hardware",
+            "fonts", "locale", "accept_languages", "timezone_id", "geolocation", "user_agent"
+        )},
+        "fingerprint": {key: fingerprint.get(key) for key in (
+            "device_platform", "device_class", "device_model", "device_preset_id",
+            "webgl_vendor", "webgl_renderer", "fonts", "canvas_seed", "audio_seed",
+            "canvas_mode", "audio_mode", "webrtc_policy"
+        )},
+    }
     profile["template_id"] = fingerprint["device_preset_id"]
     return profile
