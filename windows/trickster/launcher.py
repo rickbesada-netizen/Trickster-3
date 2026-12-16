@@ -20,7 +20,9 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
     data_dir = folder / "firefox-data"
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    settings = profile.get("settings", {})
+    platform_config = profile.get("platform_fingerprints", {}).get("windows", {})
+    settings = {**profile.get("settings", {}), **platform_config.get("settings", {})}
+    fingerprint = platform_config.get("fingerprint") or profile.get("fingerprint", {})
     options = Options()
     options.add_argument("-profile")
     options.add_argument(str(data_dir))
@@ -42,7 +44,6 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
     if privacy.get("block_mixed_content", True):
         options.set_preference("security.mixed_content.block_active_content", True)
 
-    fingerprint = profile.get("fingerprint", {})
     # Firefox-specific WebGL override preferences. Actual rendering still
     # depends on the host GPU and driver, so diagnostics remain essential.
     if fingerprint.get("webgl_vendor"):
