@@ -197,6 +197,16 @@ def cleanup_temporary_profiles() -> int:
 
 def export_profile(profile_id: str, destination: str | Path) -> Path:
     data = load_profile(profile_id)
+    # Config exports are portable; never include local cloud or OS-vault references.
+    for key in ("cloud_id", "cloud_stamp", "proxy_auth_status", "last_opened", "number"):
+        data.pop(key, None)
+    if data.get("settings", {}).get("proxy"):
+        data["settings"]["proxy"]["password_ref"] = None
+    for platform_config in data.get("platform_fingerprints", {}).values():
+        proxy = platform_config.get("settings", {}).get("proxy")
+        if proxy:
+            proxy["password_ref"] = None
+    data["sync"] = {"enabled": False, "revision": 0, "last_synced_at": None}
     # Browser databases/cookies are not included in plain JSON exports.
     target = Path(destination)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -204,10 +214,14 @@ def export_profile(profile_id: str, destination: str | Path) -> Path:
     return target
 
 
-def import_profile(source: str | Path, new_name: str | None = None) -> dict[str, Any]:
+def import_profile(source: str | Path, new_name: str | None = None, preserve_id: bool = False) -> dict[str, Any]:
     data = json.loads(Path(source).read_text(encoding="utf-8"))
     validate_profile(data)
-    data["id"] = uuid.uuid4().hex[:12]
+    if preserve_id:
+        if profile_path(data["id"]).exists():
+            raise ValueError("A profile with this ID already exists. Import without preserving the ID to create a separate copy.")
+    else:
+        data["id"] = uuid.uuid4().hex[:12]
     if new_name:
         data["name"] = new_name.strip()
     data["created_at"] = now_iso()
