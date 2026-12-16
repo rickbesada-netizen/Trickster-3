@@ -100,6 +100,10 @@ class BrowserActivity : AppCompatActivity() {
         val prefs = StringBuilder("prefs:\n")
         val languages = profileSettings.optString("accept_languages", "")
         if (languages.isNotBlank()) prefs.append("  intl.accept_languages: \"$languages\"\n")
+        if (fingerprint.optBoolean("resist_fingerprinting", false)) {
+            prefs.append("  privacy.resistFingerprinting: true\\n")
+            prefs.append("  privacy.resistFingerprinting.letterboxing: true\\n")
+        }
         val hardware = profileSettings.optJSONObject("hardware") ?: JSONObject()
         val hardwareConcurrency = hardware.optInt("hardware_concurrency", 0)
         if (hardwareConcurrency > 0) prefs.append("  dom.maxHardwareConcurrency: $hardwareConcurrency\\n")
