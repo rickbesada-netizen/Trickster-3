@@ -33,7 +33,8 @@ Trickster 2's fingerprint_injection.js and Chrome user-agent strings target Chro
 | Locale / accepted languages | Applied through Firefox preferences | Applied through GeckoView runtime/preferences |
 | Screen / viewport mode | Window size only; not full screen spoofing | Mobile/desktop viewport mode; not custom physical display |
 | WebGL vendor/renderer | Firefox preference applied; requires runtime verification | Gecko preference applied; requires runtime verification |
-| Hardware concurrency / device memory | Stored as reference; not overridden | Stored as reference; not overridden |
+| Hardware concurrency | Firefox/GeckoView cap preference applied; cannot exceed host cores | Firefox/GeckoView cap preference applied; runtime verification pending |
+| Device memory | Stored as reference; not overridden | Stored as reference; not overridden |
 | Fonts | Catalogue metadata; OS font inventory is unchanged | Catalogue metadata; OS font inventory is unchanged |
 | Timezone / geolocation | Stored; runtime override not implemented | Stored; runtime override not implemented |
 | Canvas/audio seeded noise | Seed stored; not applied | Seed stored; not applied |
