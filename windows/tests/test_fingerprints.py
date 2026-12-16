@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -36,6 +37,19 @@ class FingerprintCatalogueTests(unittest.TestCase):
         self.assertEqual(profile["fingerprint"]["canvas_mode"], "native")
         self.assertEqual(profile["platform_fingerprints"]["android"]["settings"]["device_model"], "Samsung Galaxy S24 Ultra")
         self.assertEqual(profile["platform_fingerprints"]["android"]["fingerprint"]["device_model"], "Samsung Galaxy S24 Ultra")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows runtime preset is tested on Windows CI")
+    def test_same_profile_keeps_independent_windows_and_android_fingerprints(self):
+        profile = create_profile("Cross-platform", "cross_platform")
+        apply_device_preset(profile, "android", "phone", "Samsung Galaxy S24 Ultra", "Melbourne, AU")
+        apply_device_preset(profile, "windows", "desktop", "NVIDIA GeForce RTX 3070", "Sydney, AU")
+        android = profile["platform_fingerprints"]["android"]
+        windows = profile["platform_fingerprints"]["windows"]
+        self.assertEqual(android["settings"]["device_model"], "Samsung Galaxy S24 Ultra")
+        self.assertEqual(windows["settings"]["device_model"], "NVIDIA GeForce RTX 3070")
+        self.assertEqual(android["settings"]["locale"], "en-AU")
+        self.assertEqual(windows["settings"]["timezone_id"], "Australia/Sydney")
+        self.assertNotEqual(android["fingerprint"]["canvas_seed"], windows["fingerprint"]["canvas_seed"])
 
     def test_ios_is_rejected_for_gecko(self):
         profile = create_profile("iOS test", "ios_test")
