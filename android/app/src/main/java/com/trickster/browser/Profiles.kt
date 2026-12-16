@@ -60,7 +60,8 @@ class Profiles(private val context: Context) {
     fun createWithId(id: String, name: String): Profile {
         val now = Instant.now().toString()
         val o = JSONObject().put("schema_version", 2).put("id", id).put("name", clean(name)).put("group", "General")
-            .put("engine", "gecko").put("created_at", now).put("updated_at", now)
+             .put("engine", "gecko").put("created_at", now).put("updated_at", now)
+            .put("platform_fingerprints", JSONObject())
             .put("settings", JSONObject().put("accept_languages", "en-US,en").put("private_browsing", false).put("proxy", JSONObject.NULL))
             .put("fingerprint", JSONObject().put("canvas_mode", "native").put("audio_mode", "native").put("webrtc_policy", "disable_non_proxied_udp"))
             .put("privacy", JSONObject().put("block_trackers", true).put("block_third_party_cookies", true))
