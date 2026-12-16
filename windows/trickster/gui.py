@@ -225,6 +225,12 @@ class TricksterWindow:
                 save_profile(profile); dialog.destroy(); self.refresh()
             except Exception as exc: messagebox.showerror("Proxy", str(exc), parent=dialog)
         ttk.Button(frame, text="Save proxy", command=apply).grid(row=7, column=1, sticky="e")
+        def remove_proxy():
+            delete_proxy_password(profile["id"])
+            profile.setdefault("settings", {})["proxy"] = None
+            save_profile(profile)
+            dialog.destroy(); self.refresh()
+        ttk.Button(frame, text="Remove proxy", command=remove_proxy).grid(row=7, column=0, sticky="w")
         frame.columnconfigure(1, weight=1)
 
     def export(self) -> None:
