@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import shutil
 import uuid
 from datetime import datetime, timezone
@@ -125,6 +126,18 @@ def duplicate_profile(profile_id: str, new_name: str | None = None) -> dict[str,
     duplicate["created_at"] = now_iso()
     duplicate["updated_at"] = duplicate["created_at"]
     duplicate["sync"] = {"enabled": False, "revision": 0, "last_synced_at": None}
+    # A duplicate starts with fresh per-profile entropy while retaining the
+    # selected device family/model. Canvas/audio modes remain native today.
+    seed_records = [duplicate.get("fingerprint", {})]
+    seed_records.extend(
+        (duplicate.get("platform_fingerprints", {}).get(platform, {}).get("fingerprint") or {})
+        for platform in ("windows", "macos", "android", "ios")
+    )
+    for record in seed_records:
+        if "canvas_seed" in record:
+            seed = secrets.randbelow(2_000_000_000) + 1
+            record["canvas_seed"] = seed
+            record["audio_seed"] = (seed * 1103515245 + 12345) % 2_000_000_000
     # A duplicate must not share live browser storage with its source.
     save_profile(duplicate)
     return duplicate
