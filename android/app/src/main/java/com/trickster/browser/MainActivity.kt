@@ -333,7 +333,7 @@ class MainActivity : AppCompatActivity() {
             if (p.json.optJSONObject("settings")?.optBoolean("private_browsing", false) == true) "on" else "off"
         AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf(
             "Open", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate",
-            "Delete", "Encrypted full backup", "Restore encrypted backup", "Export portable config", "Import portable config", privateLabel, "WebRTC privacy policy"
+            "Delete", "Encrypted full backup", "Restore encrypted backup", "Export portable config", "Import portable config", privateLabel, "WebRTC privacy policy", "Gecko fingerprint resistance"
         )) { _, i ->
             when (i) {
                 0 -> openFirst(p)
@@ -370,6 +370,7 @@ class MainActivity : AppCompatActivity() {
                     toast("Private browsing setting saved. Reopen this profile to apply it.")
                 }
                 13 -> webrtcDialog(p)
+                14 -> resistanceDialog(p)
             }
         }.setNegativeButton("Close", null).show()
     }
@@ -388,6 +389,24 @@ class MainActivity : AppCompatActivity() {
                 pendingBackupProfile = p.id
                 pendingBackupPassword = value
                 whenClosed { fullBackupSave.launch("Trickster-3-${p.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}.t3backup") }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun resistanceDialog(p: Profile) {
+        val current = p.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")
+            ?.optJSONObject("fingerprint")?.optBoolean("resist_fingerprinting", false) ?: false
+        AlertDialog.Builder(this).setTitle("Gecko fingerprint resistance")
+            .setMessage("This uses Firefox's built-in resistance to reduce fingerprinting entropy. It standardizes some values and does not imitate the selected phone model. It may affect site compatibility.")
+            .setPositiveButton(if (current) "Disable" else "Enable") { _, _ ->
+                attempt {
+                    profiles.edit(p.id) { o ->
+                        val platforms = o.optJSONObject("platform_fingerprints") ?: org.json.JSONObject().also { o.put("platform_fingerprints", it) }
+                        val android = platforms.optJSONObject("android") ?: org.json.JSONObject().also { platforms.put("android", it) }
+                        val fp = android.optJSONObject("fingerprint") ?: org.json.JSONObject().also { android.put("fingerprint", it) }
+                        fp.put("resist_fingerprinting", !current)
+                    }
+                    toast("Gecko fingerprint resistance setting saved. Reopen the profile to apply it.")
+                }
             }.setNegativeButton("Cancel", null).show()
     }
 
