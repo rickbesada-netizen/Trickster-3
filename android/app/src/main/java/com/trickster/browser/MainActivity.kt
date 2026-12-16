@@ -296,21 +296,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun actions(p: Profile) {
-        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate", "Delete", "Encrypted full backup", "Restore encrypted backup", "Private browsing profile: " + if (p.json.optJSONObject("settings")?.optBoolean("private_browsing", false) == true) "on" else "off", "WebRTC privacy policy")) { _, i ->
+        val privateLabel = "Private browsing profile: " +
+            if (p.json.optJSONObject("settings")?.optBoolean("private_browsing", false) == true) "on" else "off"
+        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf(
+            "Open", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate",
+            "Delete", "Encrypted full backup", "Restore encrypted backup", privateLabel, "WebRTC privacy policy"
+        )) { _, i ->
             when (i) {
                 0 -> openFirst(p)
-                1 -> open(p.id, null, true)
-                2 -> ask("Rename profile", "Name", p.name) { profiles.rename(p.id, it) }
-                3 -> ask("Group", "Group name", p.group) { v -> profiles.edit(p.id) { it.put("group", v.ifEmpty { "General" }) } }
-                4 -> ask("Start page", "https://", p.startUrl) { v ->
-                    profiles.edit(p.id) { it.put("start_url", if (v.isEmpty() || v.startsWith("http://") || v.startsWith("https://")) v else "https://$v") } }
-                5 -> proxyDialog(p)
-                6 -> fingerprintDialog(p)
-                7 -> attempt { profiles.duplicate(p.id); toast("Copied the settings. The copy is signed out.") }
-                8 -> AlertDialog.Builder(this).setTitle("Delete ${p.name}?")
+                1 -> ask("Rename profile", "Name", p.name) { profiles.rename(p.id, it) }
+                2 -> ask("Group", "Group name", p.group) { value ->
+                    profiles.edit(p.id) { it.put("group", value.ifEmpty { "General" }) }
+                }
+                3 -> ask("Start page", "https://", p.startUrl) { value ->
+                    profiles.edit(p.id) {
+                        it.put("start_url", if (value.isEmpty() || value.startsWith("http://") || value.startsWith("https://")) value else "https://$value")
+                    }
+                }
+                4 -> proxyDialog(p)
+                5 -> fingerprintDialog(p)
+                6 -> attempt { profiles.duplicate(p.id); toast("Copied the settings. The copy is signed out.") }
+                7 -> AlertDialog.Builder(this).setTitle("Delete ${p.name}?")
                     .setMessage("This permanently deletes its logins, saved passwords, bookmarks and website data from this phone." +
                         if (p.cloudId != null) " It stays in your Trickster account and in Trickster 2." else "")
-                    .setPositiveButton("Delete") { _, _ -> whenClosed { attempt { profiles.delete(p.id); CloudSync.take(this, p.id); if (p.cloudId != null) sync.forget(p.id) } } }.setNegativeButton("Cancel", null).show()
+                    .setPositiveButton("Delete") { _, _ ->
+                        whenClosed { attempt { profiles.delete(p.id); CloudSync.take(this, p.id); if (p.cloudId != null) sync.forget(p.id) } }
+                    }.setNegativeButton("Cancel", null).show()
                 8 -> createFullBackup(p)
                 9 -> fullBackupOpen.launch(arrayOf("application/octet-stream", "*/*"))
                 10 -> attempt {
