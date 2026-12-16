@@ -53,7 +53,7 @@ class CloudSync:
     def email(self) -> str:
         return self._get("email") or ""
 
-    def _request(self, path: str, payload: dict[str, Any] | None = None, token: str | None = None, method: str = "GET", extra_headers: dict[str, str] | None = None) -> Any:
+    def _request(self, path: str, payload: dict[str, Any] | None = None, token: str | None = None, method: str | None = None, extra_headers: dict[str, str] | None = None) -> Any:
         headers = {"apikey": self.anon, "Accept": "application/json", "User-Agent": "Trickster-3-Desktop"}
         data = None
         if payload is not None:
