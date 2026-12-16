@@ -8,7 +8,7 @@
       "capabilities": {
         "isolated_profiles": "implemented_foundation",
         "proxy_basic": "implemented_foundation",
-        "proxy_auth": "not_implemented",
+        "proxy_auth": "implemented_foundation",
         "user_agent": "partial",
         "locale": "partial",
         "timezone": "not_implemented",
@@ -78,7 +78,7 @@
       "capabilities": {
         "isolated_profiles": "implemented_foundation",
         "proxy_basic": "implemented_foundation",
-        "proxy_auth": "not_implemented",
+        "proxy_auth": "implemented_foundation",
         "user_agent": "partial",
         "locale": "partial",
         "timezone": "not_implemented",
