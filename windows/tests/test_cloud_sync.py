@@ -62,5 +62,31 @@ class CloudProfileImportTests(unittest.TestCase):
             self.client._proxy({"server": "wireguard://proxy.example:1080"})
 
 
+    def test_native_portable_profile_keeps_every_platform_fingerprint_and_strips_local_secrets(self):
+        profile = {
+            "schema_version": 2, "engine": "gecko", "id": "cross_device_01",
+            "name": "Cross device", "settings": {"proxy": {"host": "proxy", "password_ref": "windows-vault"}},
+            "fingerprint": {"device_preset_id": "desktop"},
+            "platform_fingerprints": {
+                "windows": {"fingerprint": {"device_preset_id": "win-gpu-1"}},
+                "macos": {"fingerprint": {"device_preset_id": "mac-gpu-1"}},
+                "android": {"fingerprint": {"device_preset_id": "pixel-1"},
+                            "settings": {"proxy": {"password_ref": "android-keystore"}}},
+                "ios": {"fingerprint": {"device_preset_id": "iphone-1"}},
+            },
+        }
+        portable = self.client._portable_profile(profile)
+        self.assertEqual(set(portable["platform_fingerprints"]), {"windows", "macos", "android", "ios"})
+        self.assertEqual(portable["platform_fingerprints"]["android"]["fingerprint"]["device_preset_id"], "pixel-1")
+        self.assertNotIn("password_ref", portable["settings"]["proxy"])
+        self.assertNotIn("password_ref", portable["platform_fingerprints"]["android"]["settings"]["proxy"])
+        self.assertIn("password_ref", profile["settings"]["proxy"])
+
+    def test_native_content_hash_is_stable_for_key_order(self):
+        a = {"name": "Profile", "settings": {"locale": "en-AU", "timezone_id": "Australia/Melbourne"}}
+        b = {"settings": {"timezone_id": "Australia/Melbourne", "locale": "en-AU"}, "name": "Profile"}
+        self.assertEqual(self.client._content_hash(a), self.client._content_hash(b))
+
+
 if __name__ == "__main__":
     unittest.main()
