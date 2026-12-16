@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 // The signing key is never stored in this repository. Without it, the release APK is left unsigned.
@@ -8,7 +7,7 @@ val keystorePath: String? = System.getenv("KEYSTORE_FILE")
 
 android {
     namespace = "com.trickster.browser"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.trickster.browser"
@@ -38,14 +37,12 @@ android {
     }
 }
 
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.webkit:webkit:1.13.0")
-    implementation("org.mozilla.geckoview:geckoview-omni:[140.0,)")   // newest stable Firefox engine, for security fixes
+    implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")   // Firefox engine. Raise this often: it carries security fixes
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

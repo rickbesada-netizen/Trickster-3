@@ -46,15 +46,12 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: "13114758"
-          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+          packages: "platform-tools build-tools;36.0.0"
           accept-android-sdk-licenses: true
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.13"
-      - name: Show the Firefox engine version
-        working-directory: android
-        run: gradle -q :app:dependencyInsight --configuration releaseRuntimeClasspath --dependency geckoview-omni | head -20
+          gradle-version: "9.3.1"
       - name: Build the app
         working-directory: android
         env:
