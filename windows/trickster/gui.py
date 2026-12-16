@@ -65,6 +65,7 @@ class TricksterWindow:
         self.status = tk.StringVar(value="Ready · profile data is stored locally.")
         ttk.Label(root, textvariable=self.status, padding=(14, 0, 14, 10)).pack(anchor="w")
         self.refresh()
+        threading.Thread(target=self._check_updates_quietly, daemon=True).start()
 
     def _select(self, _event=None) -> None:
         selected = self.tree.selection()
