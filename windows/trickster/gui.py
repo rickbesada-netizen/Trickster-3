@@ -363,7 +363,7 @@ class TricksterWindow:
         def run():
             try:
                 report = collect_diagnostics(profile)
-                lines = [f"Profile: {report['profile']}", "", "ACTUAL FIREFOX VALUES"]
+                lines = [f"Profile: {report['profile']}", report.get("probe_note", ""), "", "ACTUAL FIREFOX VALUES"]
                 for key, value in report["actual"].items():
                     lines.append(f"{key}: {value}")
                 lines.extend(["", "CONFIGURATION CHECKS"])
