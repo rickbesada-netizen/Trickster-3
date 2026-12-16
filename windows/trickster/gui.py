@@ -92,6 +92,8 @@ class TricksterWindow:
             settings = profile.get("settings", {})
             proxy = settings.get("proxy") or {}
             proxy_text = f"{proxy.get('type', 'proxy')}://{proxy.get('host', '')}:{proxy.get('port', '')}" if proxy else "Direct"
+            if profile.get("proxy_auth_status"):
+                proxy_text += " · authentication unavailable"
             platform_config = profile.get("platform_fingerprints", {}).get(self.platform, {})
             fp = platform_config.get("fingerprint") or profile.get("fingerprint", {})
             device = fp.get("device_model") or "Native Firefox identity"
