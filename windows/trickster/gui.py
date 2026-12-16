@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .backups import create_backup, restore_backup
+from .cloud_sync import CloudSync
 from .fingerprints import apply_device_preset, available_locales, available_presets
 from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox
@@ -26,6 +27,7 @@ class TricksterWindow:
         self.root.minsize(820, 520)
         self.selected_id: str | None = None
         self.platform = "windows" if platform.system() == "Windows" else "macos"
+        self.cloud = CloudSync()
 
         header = ttk.Frame(root, padding=14)
         header.pack(fill="x")
@@ -57,7 +59,7 @@ class TricksterWindow:
             ("Delete", self.delete), ("Fingerprint", self.fingerprint),
             ("Proxy", self.proxy), ("Export config", self.export),
             ("Import config", self.import_config), ("Encrypted backup", self.backup),
-            ("Restore backup", self.restore), ("Diagnostics", self.diagnostics), ("Check updates", self.check_updates), ("Launch Firefox", self.launch),
+            ("Restore backup", self.restore), ("Cloud sign in", self.cloud_sign_in), ("Sync profiles", self.cloud_sync), ("Sign out", self.cloud_sign_out), ("Diagnostics", self.diagnostics), ("Check updates", self.check_updates), ("Launch Firefox", self.launch),
         )
         for label, command in buttons:
             ttk.Button(actions, text=label, command=command).pack(side="left", padx=(0, 5), pady=3)
@@ -141,6 +143,8 @@ class TricksterWindow:
         if not profile: return
         if not messagebox.askyesno("Delete profile", f"Delete {profile['name']} and its Firefox data?", parent=self.root): return
         try:
+            if profile.get("cloud_id"):
+                self.cloud.forget(profile["id"])
             delete_profile(profile["id"])
             self.selected_id = None
             self.refresh()
@@ -251,6 +255,41 @@ class TricksterWindow:
             self.selected_id = profile["id"]; self.refresh()
             self.status.set(f"Restored {profile['name']} as a separate profile.")
         except Exception as exc: messagebox.showerror("Restore backup", str(exc), parent=self.root)
+
+    def cloud_sign_in(self) -> None:
+        email = simpledialog.askstring("Trickster account", "Email address:", parent=self.root)
+        if not email: return
+        password = simpledialog.askstring("Trickster account", "Password:", show="*", parent=self.root)
+        if not password: return
+        self.status.set("Signing in securely…")
+        def run():
+            try:
+                self.cloud.sign_in(email.strip(), password)
+                self.root.after(0, lambda: self.status.set(f"Signed in as {email.strip()}."))
+                self.root.after(0, self.cloud_sync)
+            except Exception as exc:
+                self.root.after(0, lambda: messagebox.showerror("Cloud sign in", str(exc), parent=self.root))
+        threading.Thread(target=run, daemon=True).start()
+
+    def cloud_sync(self) -> None:
+        self.status.set("Reading profiles from your Trickster account…")
+        def run():
+            try:
+                result = self.cloud.sync_profiles()
+                self.root.after(0, self.refresh)
+                self.root.after(0, lambda: self.status.set(
+                    f"Cloud import complete · {result['added']} added · {result['updated']} updated · {result['total']} in account."
+                ))
+            except Exception as exc:
+                self.root.after(0, lambda: messagebox.showerror("Cloud sync", str(exc), parent=self.root))
+        threading.Thread(target=run, daemon=True).start()
+
+    def cloud_sign_out(self) -> None:
+        try:
+            self.cloud.sign_out()
+            self.status.set("Signed out. Profiles already copied to this device remain available.")
+        except Exception as exc:
+            messagebox.showerror("Cloud sign out", str(exc), parent=self.root)
 
     def _check_updates_quietly(self) -> None:
         update = available_update()
