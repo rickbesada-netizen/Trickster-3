@@ -136,12 +136,18 @@
           "additionalProperties": false,
           "properties": {
             "hardware_concurrency": {
-              "type": "integer",
+              "type": [
+                "integer",
+                "null"
+              ],
               "minimum": 1,
               "maximum": 128
             },
             "device_memory_gb": {
-              "type": "number",
+              "type": [
+                "number",
+                "null"
+              ],
               "minimum": 0.25,
               "maximum": 1024
             }
