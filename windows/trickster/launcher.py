@@ -84,7 +84,9 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
         options.set_preference("webgl.override-unmasked-vendor", fingerprint["webgl_vendor"])
     if fingerprint.get("webgl_renderer"):
         options.set_preference("webgl.override-unmasked-renderer", fingerprint["webgl_renderer"])
-    if fingerprint.get("webrtc_policy") == "disable_non_proxied_udp":
+    if fingerprint.get("webrtc_policy") == "disable":
+        options.set_preference("media.peerconnection.enabled", False)
+    elif fingerprint.get("webrtc_policy") == "disable_non_proxied_udp":
         options.set_preference("media.peerconnection.ice.proxy_only", True)
         options.set_preference("media.peerconnection.ice.no_host", True)
 
