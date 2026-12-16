@@ -60,6 +60,20 @@ class ProfileStorageTests(unittest.TestCase):
         delete_profile("delete_me")
         self.assertFalse((self.root / "delete_me").exists())
 
+    def test_import_can_preserve_profile_id_for_cross_platform_transfer(self):
+        profile = create_profile("Portable identity", "portable_identity")
+        profile["platform_fingerprints"] = {
+            "windows": {"settings": {"device_model": "Windows desktop"}, "fingerprint": {"canvas_seed": 1}},
+            "android": {"settings": {"device_model": "Android phone"}, "fingerprint": {"canvas_seed": 2}},
+        }
+        save_profile(profile)
+        exported = Path(self.temp.name) / "portable.json"
+        export_profile(profile["id"], exported)
+        delete_profile(profile["id"])
+        restored = import_profile(exported, preserve_id=True)
+        self.assertEqual(restored["id"], "portable_identity")
+        self.assertEqual(restored["platform_fingerprints"]["android"]["settings"]["device_model"], "Android phone")
+
     def test_import_rejects_unsupported_schema(self):
         target = Path(self.temp.name) / "bad.json"
         target.write_text(json.dumps({"schema_version": 1, "id": "bad", "name": "Bad", "engine": "gecko"}))
