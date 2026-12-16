@@ -231,6 +231,10 @@ def import_profile(source: str | Path, new_name: str | None = None, preserve_id:
         data.pop(key, None)
     if data.get("settings", {}).get("proxy"):
         data["settings"]["proxy"]["password_ref"] = None
+    for platform_config in data.get("platform_fingerprints", {}).values():
+        proxy = platform_config.get("settings", {}).get("proxy")
+        if proxy:
+            proxy["password_ref"] = None
     data.setdefault("settings", {})["temporary"] = False
     save_profile(data)
     return data
