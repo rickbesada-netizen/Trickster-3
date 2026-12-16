@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from selenium import webdriver
+from selenium.webdriver.firefox.options import Options
+from selenium.webdriver.firefox.service import Service
+
+from .profiles import profile_path
+
+
+def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> webdriver.Firefox:
+    """Launch desktop Mozilla Firefox with isolated persistent storage for this profile.
+
+    Selenium Manager resolves geckodriver when it is not already installed.
+    The user's Firefox installation remains the actual browser engine.
+    """
+    folder = profile_path(str(profile["id"]))
+    data_dir = folder / "firefox-data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    settings = profile.get("settings", {})
+    options = Options()
+    options.add_argument("-profile")
+    options.add_argument(str(data_dir))
+    options.set_preference("intl.accept_languages", settings.get("accept_languages", "en-US,en"))
+
+    user_agent = settings.get("user_agent")
+    if user_agent:
+        options.set_preference("general.useragent.override", user_agent)
+
+    if settings.get("private_browsing"):
+        options.set_preference("browser.privatebrowsing.autostart", True)
+
+    proxy = settings.get("proxy")
+    if proxy:
+        proxy_type = proxy.get("type", "http").lower()
+        host = proxy["host"]
+        port = int(proxy["port"])
+        if proxy_type in ("http", "ssl"):
+            options.set_preference("network.proxy.type", 1)
+            options.set_preference("network.proxy.http", host)
+            options.set_preference("network.proxy.http_port", port)
+            options.set_preference("network.proxy.ssl", host)
+            options.set_preference("network.proxy.ssl_port", port)
+        elif proxy_type in ("socks4", "socks5"):
+            options.set_preference("network.proxy.type", 1)
+            options.set_preference("network.proxy.socks", host)
+            options.set_preference("network.proxy.socks_port", port)
+            options.set_preference("network.proxy.socks_version", 5 if proxy_type == "socks5" else 4)
+        options.set_preference("network.proxy.no_proxies_on", "")
+
+    window = settings.get("window", {})
+    width = int(window.get("width", 1280))
+    height = int(window.get("height", 800))
+
+    if firefox_binary:
+        options.binary_location = str(Path(firefox_binary))
+
+    driver = webdriver.Firefox(service=Service(), options=options)
+    driver.set_window_size(width, height)
+    return driver
