@@ -200,6 +200,40 @@
         "private_browsing": {
           "type": "boolean",
           "default": false
+        },
+        "device_platform": {
+          "type": "string",
+          "enum": [
+            "windows",
+            "macos",
+            "android",
+            "ios"
+          ]
+        },
+        "device_class": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "desktop",
+            "laptop",
+            "phone",
+            "tablet",
+            null
+          ]
+        },
+        "device_model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fonts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -251,6 +285,60 @@
             "disable_non_proxied_udp",
             "disable"
           ]
+        },
+        "device_platform": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "windows",
+            "macos",
+            "android",
+            "ios",
+            null
+          ]
+        },
+        "device_class": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "desktop",
+            "laptop",
+            "phone",
+            "tablet",
+            null
+          ]
+        },
+        "device_model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fonts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "canvas_seed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "audio_seed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 2147483647
         }
       }
     },
