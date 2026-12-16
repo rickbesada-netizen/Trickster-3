@@ -84,6 +84,9 @@ def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = N
     if privacy.get("block_mixed_content", True):
         options.set_preference("security.mixed_content.block_active_content", True)
 
+    if fingerprint.get("resist_fingerprinting"):
+        options.set_preference("privacy.resistFingerprinting", True)
+        options.set_preference("privacy.resistFingerprinting.letterboxing", True)
     if fingerprint.get("webgl_vendor"):
         options.set_preference("webgl.enable-debug-renderer-info", True)
         options.set_preference("webgl.override-unmasked-vendor", fingerprint["webgl_vendor"])
