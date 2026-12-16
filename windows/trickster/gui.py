@@ -1,129 +1,264 @@
 from __future__ import annotations
 
+import getpass
+import platform
 import threading
 import tkinter as tk
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from .launcher import launch_firefox
-from .profiles import create_profile, delete_profile, duplicate_profile, list_profiles, load_profile, save_profile
+from .backups import create_backup, restore_backup
 from .fingerprints import apply_device_preset, available_locales, available_presets
+from .launcher import launch_firefox
+from .profiles import (
+    create_profile, delete_profile, duplicate_profile, export_profile,
+    import_profile, list_profiles, load_profile, save_profile,
+)
 
 
 class TricksterWindow:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("Trickster 3")
-        self.root.geometry("760x500")
-        self.root.minsize(620, 400)
+        self.root.title("Trickster 3 — Gecko Profile Manager")
+        self.root.geometry("1040x650")
+        self.root.minsize(820, 520)
         self.selected_id: str | None = None
+        self.platform = "windows" if platform.system() == "Windows" else "macos"
 
-        header = ttk.Frame(root, padding=16)
+        header = ttk.Frame(root, padding=14)
         header.pack(fill="x")
-        ttk.Label(header, text="TRICKSTER 3", font=("Segoe UI", 18, "bold")).pack(side="left")
-        ttk.Label(header, text="Gecko profile manager", font=("Segoe UI", 10)).pack(side="left", padx=14)
+        ttk.Label(header, text="TRICKSTER 3", font=("Segoe UI", 19, "bold")).pack(side="left")
+        ttk.Label(header, text="Firefox profile manager · isolated browser identities", font=("Segoe UI", 10)).pack(side="left", padx=16)
 
-        body = ttk.Frame(root, padding=(16, 0, 16, 16))
+        body = ttk.Frame(root, padding=(14, 0, 14, 8))
         body.pack(fill="both", expand=True)
-        self.tree = ttk.Treeview(body, columns=("group", "engine", "proxy", "fingerprint"), show="tree headings", selectmode="browse")
-        self.tree.heading("group", text="Group")
-        self.tree.heading("engine", text="Engine")
-        self.tree.heading("proxy", text="Proxy")
-        self.tree.heading("fingerprint", text="Device fingerprint")
-        self.tree.column("group", width=160)
-        self.tree.column("engine", width=100)
-        self.tree.column("proxy", width=180)
-        self.tree.column("fingerprint", width=240)
-        self.tree.pack(fill="both", expand=True)
-        self.tree.bind("<<TreeviewSelect>>", self._select)
-
-        actions = ttk.Frame(root, padding=16)
-        actions.pack(fill="x")
-        for label, command in (
-            ("Create", self.create),
-            ("Duplicate", self.duplicate),
-            ("Delete", self.delete),
-            ("Fingerprint", self.fingerprint),
-            ("Launch Firefox", self.launch),
-            ("Refresh", self.refresh),
+        self.tree = ttk.Treeview(body, columns=("group", "proxy", "fingerprint", "updated"), show="tree headings", selectmode="browse")
+        for key, title, width in (
+            ("#0", "Profile", 230), ("group", "Group", 130),
+            ("proxy", "Proxy", 190), ("fingerprint", "Device identity", 250),
+            ("updated", "Last updated", 160),
         ):
-            ttk.Button(actions, text=label, command=command).pack(side="left", padx=(0, 8))
+            self.tree.heading(key, text=title)
+            self.tree.column(key, width=width, anchor="w")
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll = ttk.Scrollbar(body, orient="vertical", command=self.tree.yview)
+        scroll.pack(side="right", fill="y")
+        self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.bind("<<TreeviewSelect>>", self._select)
+        self.tree.bind("<Double-1>", lambda _e: self.launch())
 
-        self.status = tk.StringVar(value="Profiles are stored locally on this Windows device.")
-        ttk.Label(root, textvariable=self.status, padding=(16, 0, 16, 12)).pack(anchor="w")
+        actions = ttk.Frame(root, padding=(14, 6))
+        actions.pack(fill="x")
+        buttons = (
+            ("New profile", self.create), ("Rename", self.rename),
+            ("Group", self.group), ("Duplicate", self.duplicate),
+            ("Delete", self.delete), ("Fingerprint", self.fingerprint),
+            ("Proxy", self.proxy), ("Export config", self.export),
+            ("Import config", self.import_config), ("Encrypted backup", self.backup),
+            ("Restore backup", self.restore), ("Launch Firefox", self.launch),
+        )
+        for label, command in buttons:
+            ttk.Button(actions, text=label, command=command).pack(side="left", padx=(0, 5), pady=3)
+
+        self.status = tk.StringVar(value="Ready · profile data is stored locally.")
+        ttk.Label(root, textvariable=self.status, padding=(14, 0, 14, 10)).pack(anchor="w")
         self.refresh()
 
     def _select(self, _event=None) -> None:
         selected = self.tree.selection()
         self.selected_id = selected[0] if selected else None
 
+    def _profile(self):
+        if not self.selected_id:
+            messagebox.showinfo("Select a profile", "Choose a profile first.", parent=self.root)
+            return None
+        try:
+            return load_profile(self.selected_id)
+        except Exception as exc:
+            messagebox.showerror("Trickster 3", str(exc), parent=self.root)
+            return None
+
     def refresh(self) -> None:
-        for item in self.tree.get_children():
-            self.tree.delete(item)
-        for profile in list_profiles():
-            proxy = profile.get("settings", {}).get("proxy") or {}
+        selected = self.selected_id
+        self.tree.delete(*self.tree.get_children())
+        profiles = list_profiles()
+        for profile in profiles:
+            settings = profile.get("settings", {})
+            proxy = settings.get("proxy") or {}
             proxy_text = f"{proxy.get('type', 'proxy')}://{proxy.get('host', '')}:{proxy.get('port', '')}" if proxy else "Direct"
-            platform_config = profile.get("platform_fingerprints", {}).get("windows", {})
-            fingerprint = platform_config.get("fingerprint") or profile.get("fingerprint", {})
-            device = fingerprint.get("device_model") or "Default Gecko"
-            self.tree.insert("", "end", iid=profile["id"], values=(
-                profile.get("group", "General"), "Firefox / Gecko", proxy_text, device
-            ), text=profile["name"])
-        # Display profile names in the first visible column via the tree's row label.
-        self.tree.heading("#0", text="Profile")
-        self.tree.column("#0", width=220)
-        self.status.set(f"{len(list_profiles())} saved profile(s)")
+            platform_config = profile.get("platform_fingerprints", {}).get(self.platform, {})
+            fp = platform_config.get("fingerprint") or profile.get("fingerprint", {})
+            device = fp.get("device_model") or "Native Firefox identity"
+            updated = str(profile.get("updated_at", "")).replace("T", " ")[:16]
+            self.tree.insert("", "end", iid=profile["id"], values=(profile.get("group", "General"), proxy_text, device, updated), text=profile["name"])
+        if selected and self.tree.exists(selected):
+            self.tree.selection_set(selected)
+        self.status.set(f"{len(profiles)} profile(s) · {self.platform.title()} · double-click a profile to launch")
 
     def create(self) -> None:
-        name = simpledialog.askstring("Create profile", "Profile name:", parent=self.root)
+        name = simpledialog.askstring("New profile", "Profile name:", parent=self.root)
         if name is None:
             return
         try:
             profile = create_profile(name)
+            self.selected_id = profile["id"]
             self.refresh()
-            self.tree.selection_set(profile["id"])
-            self.status.set(f"Created {profile['name']}")
         except Exception as exc:
-            messagebox.showerror("Trickster 3", str(exc))
+            messagebox.showerror("Create profile", str(exc), parent=self.root)
+
+    def rename(self) -> None:
+        profile = self._profile()
+        if not profile: return
+        name = simpledialog.askstring("Rename profile", "Profile name:", initialvalue=profile["name"], parent=self.root)
+        if name is None: return
+        profile["name"] = name.strip()
+        try: save_profile(profile); self.refresh()
+        except Exception as exc: messagebox.showerror("Rename profile", str(exc), parent=self.root)
+
+    def group(self) -> None:
+        profile = self._profile()
+        if not profile: return
+        group = simpledialog.askstring("Profile group", "Group name:", initialvalue=profile.get("group", "General"), parent=self.root)
+        if group is None: return
+        profile["group"] = group.strip() or "General"
+        try: save_profile(profile); self.refresh()
+        except Exception as exc: messagebox.showerror("Profile group", str(exc), parent=self.root)
 
     def duplicate(self) -> None:
-        if not self.selected_id:
-            messagebox.showinfo("Select a profile", "Choose a profile first.")
-            return
+        profile = self._profile()
+        if not profile: return
         try:
-            profile = duplicate_profile(self.selected_id)
+            duplicate = duplicate_profile(profile["id"])
+            self.selected_id = duplicate["id"]
             self.refresh()
-            self.tree.selection_set(profile["id"])
-        except Exception as exc:
-            messagebox.showerror("Trickster 3", str(exc))
+        except Exception as exc: messagebox.showerror("Duplicate profile", str(exc), parent=self.root)
 
     def delete(self) -> None:
-        if not self.selected_id:
-            messagebox.showinfo("Select a profile", "Choose a profile first.")
-            return
-        if not messagebox.askyesno("Delete profile", "Delete this profile and its local Firefox data?"):
-            return
+        profile = self._profile()
+        if not profile: return
+        if not messagebox.askyesno("Delete profile", f"Delete {profile['name']} and its Firefox data?", parent=self.root): return
         try:
-            delete_profile(self.selected_id)
+            delete_profile(profile["id"])
             self.selected_id = None
             self.refresh()
-        except Exception as exc:
-            messagebox.showerror("Trickster 3", str(exc))
+        except Exception as exc: messagebox.showerror("Delete profile", str(exc), parent=self.root)
+
+    def fingerprint(self) -> None:
+        profile = self._profile()
+        if not profile: return
+        device_class = tk.StringVar(value="desktop")
+        preset = tk.StringVar()
+        locale = tk.StringVar(value="Melbourne, AU")
+        dialog = tk.Toplevel(self.root)
+        dialog.title(f"Fingerprint · {profile['name']}")
+        dialog.transient(self.root); dialog.grab_set()
+        frame = ttk.Frame(dialog, padding=18); frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Device category").grid(row=0, column=0, sticky="w", pady=5)
+        classes = ttk.Combobox(frame, textvariable=device_class, values=("desktop", "laptop"), state="readonly", width=28)
+        classes.grid(row=0, column=1, sticky="ew", pady=5)
+        ttk.Label(frame, text="GPU / device preset").grid(row=1, column=0, sticky="w", pady=5)
+        presets = ttk.Combobox(frame, textvariable=preset, state="readonly", width=48)
+        presets.grid(row=1, column=1, sticky="ew", pady=5)
+        ttk.Label(frame, text="Locale / timezone / location").grid(row=2, column=0, sticky="w", pady=5)
+        locales = [x["label"] for x in available_locales()]
+        locale_box = ttk.Combobox(frame, textvariable=locale, values=locales, state="readonly", width=48)
+        locale_box.grid(row=2, column=1, sticky="ew", pady=5)
+
+        def load_presets(*_):
+            options = available_presets(self.platform, device_class.get())
+            labels = [x["label"] for x in options]
+            presets.configure(values=labels)
+            if labels: preset.set(labels[0])
+        classes.bind("<<ComboboxSelected>>", load_presets)
+        load_presets()
+        ttk.Label(frame, text="Note: unsupported Gecko properties remain diagnostics, not simulated controls.", wraplength=430).grid(row=3, column=0, columnspan=2, sticky="w", pady=10)
+
+        def apply():
+            try:
+                apply_device_preset(profile, self.platform, device_class.get(), preset.get(), locale.get())
+                save_profile(profile)
+                dialog.destroy(); self.refresh()
+                self.status.set("Fingerprint saved. Check the capability report for properties Gecko cannot override.")
+            except Exception as exc:
+                messagebox.showerror("Fingerprint", str(exc), parent=dialog)
+        ttk.Button(frame, text="Apply to this profile", command=apply).grid(row=4, column=1, sticky="e", pady=(8, 0))
+        frame.columnconfigure(1, weight=1)
+
+    def proxy(self) -> None:
+        profile = self._profile()
+        if not profile: return
+        current = profile.get("settings", {}).get("proxy") or {}
+        dialog = tk.Toplevel(self.root); dialog.title(f"Proxy · {profile['name']}"); dialog.transient(self.root); dialog.grab_set()
+        frame = ttk.Frame(dialog, padding=18); frame.pack(fill="both", expand=True)
+        fields = {}
+        for row, (key, label) in enumerate((("type", "Type (http / socks5)"), ("host", "Host"), ("port", "Port"), ("username", "Username"), ("password_ref", "Password reference (store password in OS vault separately)"))):
+            ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=4)
+            entry = ttk.Entry(frame, width=42, show="*" if key == "password_ref" else "")
+            entry.insert(0, str(current.get(key, "")))
+            entry.grid(row=row, column=1, sticky="ew", pady=4); fields[key] = entry
+        ttk.Label(frame, text="Passwords are not saved in profile JSON. Use an OS credential vault.", wraplength=430).grid(row=6, column=0, columnspan=2, sticky="w", pady=8)
+        def apply():
+            try:
+                kind = fields["type"].get().strip().lower()
+                host = fields["host"].get().strip()
+                port = int(fields["port"].get())
+                if kind not in ("http", "socks5") or not host or not 1 <= port <= 65535: raise ValueError("Enter a valid HTTP/SOCKS5 proxy host and port.")
+                settings = profile.setdefault("settings", {})
+                settings["proxy"] = {"type": kind, "host": host, "port": port, "username": fields["username"].get().strip() or None, "password_ref": fields["password_ref"].get().strip() or None}
+                save_profile(profile); dialog.destroy(); self.refresh()
+            except Exception as exc: messagebox.showerror("Proxy", str(exc), parent=dialog)
+        ttk.Button(frame, text="Save proxy", command=apply).grid(row=7, column=1, sticky="e")
+        frame.columnconfigure(1, weight=1)
+
+    def export(self) -> None:
+        profile = self._profile()
+        if not profile: return
+        path = filedialog.asksaveasfilename(parent=self.root, defaultextension=".json", filetypes=[("Trickster profile", "*.json")])
+        if path:
+            try: export_profile(profile["id"], path); self.status.set(f"Exported configuration to {path} (browser data excluded).")
+            except Exception as exc: messagebox.showerror("Export", str(exc), parent=self.root)
+
+    def import_config(self) -> None:
+        path = filedialog.askopenfilename(parent=self.root, filetypes=[("Trickster profile", "*.json")])
+        if path:
+            try:
+                profile = import_profile(path)
+                self.selected_id = profile["id"]; self.refresh()
+            except Exception as exc: messagebox.showerror("Import", str(exc), parent=self.root)
+
+    def backup(self) -> None:
+        profile = self._profile()
+        if not profile: return
+        path = filedialog.asksaveasfilename(parent=self.root, defaultextension=".t3backup", filetypes=[("Encrypted Trickster backup", "*.t3backup")])
+        if not path: return
+        password = simpledialog.askstring("Encrypt backup", "Create a backup password (10+ characters):", show="*", parent=self.root)
+        if not password: return
+        try:
+            create_backup(profile["id"], path, password)
+            self.status.set("Encrypted full-profile backup created.")
+        except Exception as exc: messagebox.showerror("Backup", str(exc), parent=self.root)
+
+    def restore(self) -> None:
+        path = filedialog.askopenfilename(parent=self.root, filetypes=[("Encrypted Trickster backup", "*.t3backup")])
+        if not path: return
+        password = simpledialog.askstring("Restore backup", "Backup password:", show="*", parent=self.root)
+        if not password: return
+        try:
+            profile = restore_backup(path, password)
+            self.selected_id = profile["id"]; self.refresh()
+            self.status.set(f"Restored {profile['name']} as a separate profile.")
+        except Exception as exc: messagebox.showerror("Restore backup", str(exc), parent=self.root)
 
     def launch(self) -> None:
-        if not self.selected_id:
-            messagebox.showinfo("Select a profile", "Choose a profile first.")
-            return
-        profile = load_profile(self.selected_id)
+        profile = self._profile()
+        if not profile: return
         self.status.set(f"Launching {profile['name']}…")
-
-        def run() -> None:
+        def run():
             try:
                 driver = launch_firefox(profile)
                 driver.get("about:blank")
                 self.root.after(0, lambda: self.status.set(f"{profile['name']} is running in Firefox."))
             except Exception as exc:
-                self.root.after(0, lambda: messagebox.showerror("Firefox launch failed", str(exc)))
-
+                self.root.after(0, lambda: messagebox.showerror("Firefox launch failed", str(exc), parent=self.root))
         threading.Thread(target=run, daemon=True).start()
 
 
