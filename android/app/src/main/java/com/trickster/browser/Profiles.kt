@@ -58,6 +58,16 @@ class Profiles(private val context: Context) {
 
     fun create(name: String): Profile = createWithId(newId(), name)
 
+    fun restoreJson(source: JSONObject): Profile {
+        val o = JSONObject(source.toString())
+        o.put("id", newId()).put("created_at", Instant.now().toString()).put("updated_at", Instant.now().toString())
+        o.put("sync", JSONObject().put("enabled", false).put("revision", 0).put("last_synced_at", JSONObject.NULL))
+        arrayOf("cloud_id", "number", "last_opened", "logins_offered").forEach { o.remove(it) }
+        require(o.optInt("schema_version") == 2 && o.optString("engine") == "gecko") { "This backup uses an unsupported profile format." }
+        write(o)
+        return Profile(o)
+    }
+
     fun createWithId(id: String, name: String): Profile {
         val now = Instant.now().toString()
         val o = JSONObject().put("schema_version", 2).put("id", id).put("name", clean(name)).put("group", "General")
