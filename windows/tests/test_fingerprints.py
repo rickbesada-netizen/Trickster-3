@@ -44,6 +44,7 @@ class FingerprintCatalogueTests(unittest.TestCase):
     def test_same_profile_keeps_independent_windows_and_android_fingerprints(self):
         profile = create_profile("Cross-platform", "cross_platform")
         apply_device_preset(profile, "android", "phone", "Samsung Galaxy S24 Ultra", "Melbourne, AU")
+        profile["platform_fingerprints"]["android"]["fingerprint"]["webrtc_policy"] = "disable"
         apply_device_preset(profile, "windows", "desktop", "NVIDIA GeForce RTX 3070", "Sydney, AU")
         android = profile["platform_fingerprints"]["android"]
         windows = profile["platform_fingerprints"]["windows"]
@@ -52,6 +53,7 @@ class FingerprintCatalogueTests(unittest.TestCase):
         self.assertEqual(android["settings"]["locale"], "en-AU")
         self.assertEqual(windows["settings"]["timezone_id"], "Australia/Sydney")
         self.assertNotEqual(android["fingerprint"]["canvas_seed"], windows["fingerprint"]["canvas_seed"])
+        self.assertEqual(android["fingerprint"]["webrtc_policy"], "disable")
 
     def test_duplicate_keeps_device_but_gets_fresh_fingerprint_seed(self):
         profile = create_profile("Seed source", "seed_source")
