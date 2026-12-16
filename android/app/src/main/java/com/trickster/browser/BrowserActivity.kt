@@ -105,7 +105,7 @@ class BrowserActivity : AppCompatActivity() {
         if (hardwareConcurrency > 0) prefs.append("  dom.maxHardwareConcurrency: $hardwareConcurrency\\n")
         val webglVendor = fingerprint.optString("webgl_vendor", "")
         val webglRenderer = fingerprint.optString("webgl_renderer", "")
-        if (webglVendor.isNotBlank()) prefs.append("  webgl.override-unmasked-vendor: \"$webglVendor\"\n")
+        if (webglVendor.isNotBlank()) prefs.append("  webgl.enable-debug-renderer-info: true\n  webgl.override-unmasked-vendor: \"$webglVendor\"\n")
         if (webglRenderer.isNotBlank()) prefs.append("  webgl.override-unmasked-renderer: \"$webglRenderer\"\n")
         when (fingerprint.optString("webrtc_policy", "default")) {
             "disable" -> prefs.append("  media.peerconnection.enabled: false\n")
