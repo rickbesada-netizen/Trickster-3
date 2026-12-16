@@ -150,10 +150,12 @@ class BrowserActivity : AppCompatActivity() {
         titleRow.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
         tabsBtn = Ui.button(this, "Tabs 1", false) { tabsDialog() }
         titleRow.addView(tabsBtn, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = 8 })
-        titleRow.addView(Ui.button(this, "Passwords", false) { passwordsDialog() }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = 8 })
+        if (!profileSettings.optBoolean("private_browsing", false)) {
+            titleRow.addView(Ui.button(this, "Passwords", false) { passwordsDialog() }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = 8 })
+        }
         titleRow.addView(Ui.button(this, "Menu", false) { menuDialog() }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = 8 })
         statusLine = Ui.text(this, if (proxy == null) "No proxy" else "Using this profile's proxy", 12f, Ui.MUTED).apply { setPadding(24, 0, 24, 4) }
-        helperLine = Ui.text(this, "Password helper: waiting for a page...", 12f, Ui.MUTED).apply { setPadding(24, 0, 24, 4) }
+        helperLine = Ui.text(this, if (profileSettings.optBoolean("private_browsing", false)) "Private browsing: saved login helper disabled." else "Password helper: waiting for a page...", 12f, Ui.MUTED).apply { setPadding(24, 0, 24, 4) }
         bar.setPadding(8, 8, 8, 8)
         fillBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE; setPadding(8, 4, 8, 4) }
         root.addView(titleRow); root.addView(statusLine); root.addView(helperLine); root.addView(fillBar); root.addView(bar); root.addView(progressBar, LinearLayout.LayoutParams(-1, Ui.dp(this, 3)))
@@ -166,7 +168,7 @@ class BrowserActivity : AppCompatActivity() {
         // The first page waits for the adult-site filter, so nothing can open before it is ready.
         runtime!!.webExtensionController.ensureBuiltIn("resource://android/assets/strictblocker/", "strictblocker@trickster")
             .accept({ filterReady = true; openStart() }, { toast("The adult-site filter couldn't start, so this profile was closed."); finish() })
-        logins = CloudSync.take(this, pid)?.let { CloudSync.forBrowser(it) }
+        logins = if (profileSettings.optBoolean("private_browsing", false)) null else CloudSync.take(this, pid)?.let { CloudSync.forBrowser(it) }
         if (logins != null) {
             statusLine.text = "Copying saved logins..."
             Handler(Looper.getMainLooper()).postDelayed({ if (logins != null) loginsDone("The saved logins took too long, so this profile is signed out.") }, 20000)
