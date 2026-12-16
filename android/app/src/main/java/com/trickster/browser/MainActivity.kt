@@ -3,8 +3,11 @@ package com.trickster.browser
 import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -25,7 +28,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var search: EditText
     private var waiting = false
     private var all: List<Profile> = emptyList()
-    private lateinit var account: android.widget.Button
+    private lateinit var menu: LinearLayout
+    private lateinit var crumb: TextView
+    private lateinit var count: TextView
+    private var groupFilter: String? = null
+    private var limit = PAGE
     private lateinit var sync: CloudSync
     private var syncing = false
     // The browser closes with a result when a website belongs to another profile.
@@ -37,33 +44,68 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         profiles = Profiles(this); Cloud.init(this); sync = CloudSync(this, profiles)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
-        Ui.keepClear(root, 16)
-        val top = LinearLayout(this)
-        top.addView(Ui.text(this, "Trickster 3", 24f, Ui.TEXT, true), LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(Ui.button(this, "New profile") { create() }, LinearLayout.LayoutParams(-2, -2))
-        root.addView(top, Ui.lp(this, 8))
-        search = Ui.input(this, "Search profiles")
+        groupFilter = savedInstanceState?.getString("group")
+        val wide = resources.configuration.screenWidthDp >= 600
+        val view = getPreferences(MODE_PRIVATE)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Ui.BG) }
+        Ui.keepClear(root)
+
+        // Side menu, in the same order as Windows
+        menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(12), dp(10), dp(12)) }
+        val side = ScrollView(this).apply { setBackgroundColor(Ui.SIDEBAR); addView(menu) }
+        val edge = Ui.line(this, upright = true)
+        root.addView(side, LinearLayout.LayoutParams(dp(190), -1)); root.addView(edge)
+        fun showMenu(on: Boolean) { Ui.show(side, on); Ui.show(edge, on) }
+        val key = if (wide) "menu_wide" else "menu_narrow"
+        showMenu(view.getBoolean(key, wide))
+
+        val main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(main, LinearLayout.LayoutParams(0, -1, 1f))
+        fun bar() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(6)) }
+
+        val top = bar()
+        top.addView(Ui.small(this, "☰") { val on = side.visibility != View.VISIBLE; showMenu(on); view.edit().putBoolean(key, on).apply() }
+            .apply { contentDescription = "Show or hide the menu" })
+        crumb = Ui.text(this, "", 13f, Ui.MUTED).apply { setPadding(dp(12), 0, 0, 0); setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.START }
+        top.addView(crumb, LinearLayout.LayoutParams(0, -2, 1f))
+        main.addView(top); main.addView(Ui.line(this))
+
+        val tools = bar()
+        tools.addView(Ui.small(this, "+ New profile", true) { create() })
+        search = compact("Search NO., name or client")
         search.addTextChangedListener(object : android.text.TextWatcher {
-            override fun afterTextChanged(e: android.text.Editable?) = render()
+            override fun afterTextChanged(e: android.text.Editable?) { limit = PAGE; render() }
             override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
             override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
         })
-        root.addView(search, Ui.lp(this, 12))
-        status = Ui.text(this, "", 13f, Ui.MUTED); root.addView(status, Ui.lp(this, 8))
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        val lock = Ui.button(this, "", false) {}
-        fun label() { lock.text = if (AppLock.enabled(this)) "App lock: on" else "App lock: off" }
-        label()
-        lock.setOnClickListener {
-            val on = !AppLock.enabled(this)
-            if (on && !AppLock.available(this)) toast("Set up a screen lock on this phone first.") else { AppLock.setEnabled(this, on); label() }
+        tools.addView(search, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(8) })
+        main.addView(tools)
+
+        val byNo = bar()
+        byNo.addView(Ui.text(this, "Open by NO.", 13f, Ui.MUTED))
+        val no = compact("e.g. 14").apply { inputType = InputType.TYPE_CLASS_NUMBER; imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO }
+        fun openNo() {
+            val n = no.text.toString().toIntOrNull() ?: 0
+            val p = all.firstOrNull { n > 0 && it.number == n }
+            if (p == null) toast("There's no profile with that number.") else openFirst(p)
         }
-        account = Ui.button(this, "", false) { accountDialog() }
-        root.addView(account, Ui.lp(this, 8))
-        root.addView(lock, Ui.lp(this, 8))
-        root.addView(Ui.button(this, "Check for updates (build ${BuildConfig.VERSION_CODE})", false) { Updates.check(this, true) }, Ui.lp(this, 8))
+        no.setOnEditorActionListener { _, _, _ -> openNo(); true }
+        byNo.addView(no, LinearLayout.LayoutParams(dp(110), dp(40)).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        byNo.addView(Ui.small(this, "Open", true) { openNo() })
+        main.addView(byNo); main.addView(Ui.line(this))
+
+        // The table. Swipe sideways for the rest of the columns, or turn the phone.
+        val table = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        table.addView(row(Ui.SIDEBAR, COLUMNS.map { Ui.text(this, it.first, 12f, Ui.MUTED, true) })); table.addView(Ui.line(this))
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        table.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        main.addView(HorizontalScrollView(this).apply { isFillViewport = true; addView(table, android.widget.FrameLayout.LayoutParams(-2, -1)) }, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        main.addView(Ui.line(this))
+        val foot = bar()
+        status = Ui.text(this, "", 12f, Ui.MUTED); foot.addView(status, LinearLayout.LayoutParams(0, -2, 1f))
+        count = Ui.text(this, "", 12f, Ui.MUTED); foot.addView(count)
+        main.addView(foot)
         setContentView(root)
         Updates.check(this, false)
     }
@@ -73,18 +115,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun reload() {
         all = profiles.list()
-        account.text = if (Cloud.signedIn) "Account: ${Cloud.email}" else "Sign in to your Trickster account"
-        render()
+        if (groupFilter != null && all.none { it.group == groupFilter }) groupFilter = null
+        drawMenu(); render()
     }
 
-    private fun accountDialog() {
-        if (!Cloud.signedIn) { signInDialog(); return }
-        AlertDialog.Builder(this).setTitle(Cloud.email).setItems(arrayOf("Get profiles from my account", "Sign out")) { _, i ->
-            if (i == 0) syncNow() else AlertDialog.Builder(this).setTitle("Sign out?")
-                .setMessage("Profiles already copied to this phone stay here, with their logins. Delete them yourself if you're handing the phone to someone else.")
-                .setPositiveButton("Sign out") { _, _ -> Cloud.signOut(); reload() }.setNegativeButton("Cancel", null).show()
-        }.setNegativeButton("Close", null).show()
+    private fun signOutDialog() {
+        AlertDialog.Builder(this).setTitle("Sign out?")
+            .setMessage("Profiles already copied to this phone stay here, with their logins. Delete them yourself if you're handing the phone to someone else.")
+            .setPositiveButton("Sign out") { _, _ -> Cloud.signOut(); reload() }.setNegativeButton("Cancel", null).show()
     }
+
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString("group", groupFilter) }
 
     private fun signInDialog() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -138,23 +179,72 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Start signed out") { _, _ -> go() }.setNeutralButton("Cancel", null).show()
     }
 
+    private fun dp(v: Int) = Ui.dp(this, v)
+
+    private fun compact(hint: String) = Ui.input(this, hint).apply { textSize = 14f; setPadding(dp(10), 0, dp(10), 0) }
+
+    private fun row(color: Int, cells: List<View>) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(color); setPadding(dp(12), dp(7), dp(12), dp(7))
+        cells.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(dp(COLUMNS[i].second), -2).apply { rightMargin = dp(10) }) }
+    }
+
+    private fun drawMenu() {
+        menu.removeAllViews()
+        fun label(s: String) = menu.addView(Ui.text(this, s.uppercase(), 11f, Ui.MUTED, true).apply { setPadding(dp(8), dp(14), 0, dp(4)) })
+        fun item(s: String, chosen: Boolean = false, tap: () -> Unit) = menu.addView(Ui.text(this, s, 14f, if (chosen) Ui.ACCENT else Ui.TEXT).apply {
+            setPadding(dp(8), 0, dp(8), 0); minHeight = dp(42); gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(if (chosen) Ui.RAISED else Ui.SIDEBAR) }
+            setOnClickListener { tap() }
+        }, LinearLayout.LayoutParams(-1, -2))
+        fun choose(g: String?) { groupFilter = g; limit = PAGE; drawMenu(); render() }
+        menu.addView(Ui.text(this, "Trickster 3", 18f, Ui.TEXT, true).apply { setPadding(dp(8), 0, 0, 0) })
+        label("Browser profile")
+        item("Profile List", groupFilter == null) { choose(null) }
+        label("Groups")
+        item("All Profiles  ${all.size}", groupFilter == null) { choose(null) }
+        all.groupingBy { it.group }.eachCount().toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (g, n) ->
+            if (g.isNotBlank()) item("$g  $n", groupFilter == g) { choose(g) } }
+        label("Cloud sync")
+        if (Cloud.signedIn) {
+            menu.addView(Ui.text(this, Cloud.email ?: "", 12f, Ui.MUTED).apply { setPadding(dp(8), 0, 0, dp(4)) })
+            item("Pull profiles") { syncNow() }
+            item("Sign out") { signOutDialog() }
+        } else item("Sign in") { signInDialog() }
+        label("System")
+        item("Desktop sites: " + if (DesktopSites.on(this)) "on" else "off") { DesktopSites.set(this, !DesktopSites.on(this)); drawMenu() }
+        item("App lock: " + if (AppLock.enabled(this)) "on" else "off") {
+            val on = !AppLock.enabled(this)
+            if (on && !AppLock.available(this)) toast("Set up a screen lock on this phone first.") else { AppLock.setEnabled(this, on); drawMenu() }
+        }
+        item("Check for Updates") { Updates.check(this, true) }
+        menu.addView(Ui.text(this, "Build ${BuildConfig.VERSION_CODE}", 12f, Ui.MUTED).apply { setPadding(dp(8), dp(6), 0, 0) })
+    }
+
     private fun render() {
         val q = search.text.toString().trim().lowercase()
-        val shown = all.filter { q.isEmpty() || "${it.name} ${it.group} ${it.client}".lowercase().contains(q) }
+        val shown = all.filter { groupFilter == null || it.group == groupFilter }
+            .filter { q.isEmpty() || "${it.name} ${it.group} ${it.client}".lowercase().contains(q) || it.number.toString() == q }
+        crumb.text = "Dashboard / Browser Profile / ${groupFilter ?: "Profile List"}"
+        count.text = if (shown.size == all.size) "${all.size} profiles" else "${shown.size} of ${all.size} profiles"
         list.removeAllViews()
-        for (p in shown.take(200)) {
-            val c = Ui.card(this)
-            c.addView(Ui.text(this, p.name, 16f, Ui.TEXT, true))
+        for (p in shown.take(limit)) {
+            val name = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            name.addView(Ui.text(this, p.name, 14f, Ui.TEXT, true)); if (p.client.isNotBlank()) name.addView(Ui.text(this, p.client, 12f, Ui.MUTED))
             val proxy = p.json.optJSONObject("settings")?.optJSONObject("proxy")
-            c.addView(Ui.text(this, listOf(p.client, p.group, proxy?.let { "${it.optString("type").uppercase()} proxy" } ?: "No proxy",
-                if (p.lastOpened > 0) "opened " + android.text.format.DateUtils.getRelativeTimeSpanString(p.lastOpened) else "never opened")
-                .filter { it.isNotBlank() }.joinToString("  ·  "), 13f, Ui.MUTED))
-            c.setOnClickListener { actions(p) }
-            list.addView(c, Ui.lp(this, 8))
+            val ops = LinearLayout(this)
+            ops.addView(Ui.small(this, "Open", true) { openFirst(p) })
+            ops.addView(Ui.small(this, "Proxy") { proxyDialog(p) }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+            ops.addView(Ui.small(this, "More") { actions(p) }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+            list.addView(row(Ui.BG, listOf(
+                Ui.text(this, if (p.number > 0) p.number.toString() else "–", 13f, Ui.ACCENT), name, ops,
+                Ui.text(this, p.group.ifBlank { "–" }, 13f),
+                Ui.text(this, proxy?.let { "${it.optString("host")}:${it.optInt("port")}" } ?: "No proxy", 13f, if (proxy == null) Ui.MUTED else Ui.TEXT),
+                Ui.text(this, if (p.lastOpened > 0) android.text.format.DateUtils.getRelativeTimeSpanString(p.lastOpened).toString() else "Never", 13f, Ui.MUTED))))
+            list.addView(Ui.line(this))
         }
-        if (shown.size > 200) list.addView(Ui.text(this, "Showing 200 of ${shown.size}. Search to narrow it down.", 13f, Ui.MUTED), Ui.lp(this, 8))
-        if (all.isEmpty()) list.addView(Ui.text(this, "Each profile keeps its own logins and website data. Tap New profile to start.", 15f, Ui.MUTED), Ui.lp(this, 12))
-        else if (shown.isEmpty()) list.addView(Ui.text(this, "No profiles match.", 15f, Ui.MUTED), Ui.lp(this, 12))
+        if (shown.size > limit) list.addView(Ui.small(this, "Show more (${shown.size - limit} left)") { limit += PAGE; render() }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(12), dp(10), 0, dp(10)) })
+        val empty = when { all.isEmpty() -> "No profiles yet.\nPress + New profile, or open the menu and sign in."; shown.isEmpty() -> "No profiles match."; else -> null }
+        if (empty != null) list.addView(Ui.text(this, empty, 15f, Ui.MUTED).apply { setPadding(dp(16), dp(20), 0, 0) })
     }
 
     private fun actions(p: Profile) {
@@ -236,4 +326,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    private companion object {
+        const val PAGE = 100
+        /** Title and width of each column. */
+        val COLUMNS = listOf("NO." to 40, "Profile" to 140, "Operation" to 210, "Group" to 110, "Proxy" to 170, "Last opened" to 110)
+    }
 }

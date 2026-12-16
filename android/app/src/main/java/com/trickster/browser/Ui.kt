@@ -12,13 +12,18 @@ import android.widget.TextView
 
 /** Small helpers so the screens can be built in code. */
 object Ui {
-    val BG = Color.parseColor("#0F1517")
-    val PANEL = Color.parseColor("#182025")
-    val TEXT = Color.parseColor("#E6EDF0")
-    val MUTED = Color.parseColor("#8A9AA3")
-    val ACCENT = Color.parseColor("#2DD4BF")
-    val BAD = Color.parseColor("#F87171")
-    val WARN = Color.parseColor("#E8B04B")
+    val BG = Color.parseColor("#0E1316")
+    val PANEL = Color.parseColor("#161D21")
+    val TEXT = Color.parseColor("#E4ECEE")
+    val MUTED = Color.parseColor("#7D8D93")
+    val ACCENT = Color.parseColor("#57E0C4")
+    val BAD = Color.parseColor("#EF6F6C")
+    val WARN = Color.parseColor("#F2B84B")
+
+    val SIDEBAR = Color.parseColor("#12181B")
+    val RAISED = Color.parseColor("#1C252A")
+    val BORDER = Color.parseColor("#263136")
+    val CHOSEN = Color.parseColor("#2F544C")
 
     fun dp(c: Context, v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics).toInt()
 
@@ -36,6 +41,16 @@ object Ui {
         }
         setOnClickListener { onClick() }
     }
+
+    /** The small buttons used in toolbars and table rows. */
+    fun small(c: Context, s: String, primary: Boolean = false, onClick: () -> Unit) = button(c, s, primary, onClick).apply {
+        textSize = 13f; minHeight = dp(c, 40); minimumHeight = dp(c, 40); minWidth = 0; minimumWidth = 0
+        setPadding(dp(c, 12), 0, dp(c, 12), 0)
+        background = GradientDrawable().apply { cornerRadius = dp(c, 6).toFloat(); setColor(if (primary) ACCENT else RAISED); if (!primary) setStroke(1, BORDER) }
+    }
+
+    fun line(c: Context, upright: Boolean = false) = View(c).apply {
+        setBackgroundColor(BORDER); layoutParams = if (upright) LinearLayout.LayoutParams(1, -1) else LinearLayout.LayoutParams(-1, 1) }
 
     fun input(c: Context, hint: String, password: Boolean = false) = EditText(c).apply {
         this.hint = hint; setHintTextColor(MUTED); setTextColor(TEXT); textSize = 16f

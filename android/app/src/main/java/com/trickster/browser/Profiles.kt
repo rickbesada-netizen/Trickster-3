@@ -27,6 +27,8 @@ class Profile(val json: JSONObject) {
     val id: String get() = json.getString("id")
     val name: String get() = json.optString("name", "Profile")
     val group: String get() = json.optString("group", "")
+    /** The NO. shown in the list. Account profiles keep the one from Trickster 2. */
+    var number: Int = json.optInt("number", 0)
     val client: String get() = json.optString("client", "")
     /** Its name in the Trickster account, or null for a profile made on this phone. */
     val cloudId: String? get() = json.optString("cloud_id", "").ifEmpty { null }
@@ -39,7 +41,13 @@ class Profiles(private val context: Context) {
     private val root = File(context.filesDir, "trickster-profiles").apply { mkdirs() }
 
     fun list(): List<Profile> = (root.listFiles { f -> f.isDirectory } ?: emptyArray()).mapNotNull { read(File(it, "profile.json")) }
-        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        .let { found ->
+            val (cloud, local) = found.partition { it.cloudId != null }
+            // Profiles made on this phone are numbered after the account's, oldest first.
+            val last = cloud.maxOfOrNull { it.number } ?: 0
+            local.sortedBy { it.json.optString("created_at") }.forEachIndexed { i, p -> p.number = last + i + 1 }
+            found.sortedBy { it.number }
+        }
 
     fun find(id: String): Profile? = if (ID.matches(id)) read(File(File(root, id), "profile.json")) else null
 
@@ -66,7 +74,7 @@ class Profiles(private val context: Context) {
         val now = Instant.now().toString()
         val o = JSONObject(from.json.toString()).put("id", newId()).put("name", (from.name + " copy").take(120))
             .put("created_at", now).put("updated_at", now)
-        o.remove("last_opened"); o.remove("cloud_id"); o.remove("logins_offered"); write(o)
+        o.remove("last_opened"); o.remove("number"); o.remove("cloud_id"); o.remove("logins_offered"); write(o)
         return Profile(o).also { setProxy(it.id, proxy) }
     }
 
