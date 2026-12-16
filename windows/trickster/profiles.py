@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .credentials import delete_proxy_password
+
 def _profile_root() -> Path:
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
@@ -163,6 +165,7 @@ def delete_profile(profile_id: str, delete_browser_data: bool = True) -> None:
     folder = profile_path(profile_id)
     if not folder.exists():
         raise FileNotFoundError(f"No Trickster profile named {profile_id!r}.")
+    delete_proxy_password(profile_id)
     if delete_browser_data:
         shutil.rmtree(folder)
     else:
