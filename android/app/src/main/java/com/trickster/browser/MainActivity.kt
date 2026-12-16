@@ -253,7 +253,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun actions(p: Profile) {
-        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate", "Delete")) { _, i ->
+        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate", "Delete", "Encrypted full backup", "Restore encrypted backup")) { _, i ->
             when (i) {
                 0 -> openFirst(p)
                 1 -> open(p.id, null, true)
@@ -268,8 +268,27 @@ class MainActivity : AppCompatActivity() {
                     .setMessage("This permanently deletes its logins, saved passwords, bookmarks and website data from this phone." +
                         if (p.cloudId != null) " It stays in your Trickster account and in Trickster 2." else "")
                     .setPositiveButton("Delete") { _, _ -> whenClosed { attempt { profiles.delete(p.id); CloudSync.take(this, p.id); if (p.cloudId != null) sync.forget(p.id) } } }.setNegativeButton("Cancel", null).show()
+                9 -> createFullBackup(p)
+                10 -> fullBackupOpen.launch(arrayOf("application/octet-stream", "*/*"))
             }
         }.setNegativeButton("Close", null).show()
+    }
+
+    private fun createFullBackup(p: Profile) {
+        val password = EditText(this).apply {
+            hint = "At least ${Backup.MIN_PASSWORD} characters"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this).setTitle("Encrypt complete profile backup")
+            .setMessage("Includes Firefox/Gecko profile data, bookmarks, history, tab sets, saved website logins and proxy credentials. The browser must be closed before copying its data.")
+            .setView(pad(password))
+            .setPositiveButton("Continue") { _, _ ->
+                val value = password.text.toString()
+                if (value.length < Backup.MIN_PASSWORD) { toast("Use at least ${Backup.MIN_PASSWORD} characters."); return@setPositiveButton }
+                pendingBackupProfile = p.id
+                pendingBackupPassword = value
+                whenClosed { fullBackupSave.launch("Trickster-3-${p.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}.t3backup") }
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun fingerprintDialog(p: Profile) {
