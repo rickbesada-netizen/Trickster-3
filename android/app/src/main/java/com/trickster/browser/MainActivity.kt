@@ -364,8 +364,6 @@ class MainActivity : AppCompatActivity() {
             .setSingleChoiceItems(policies, selected) { dialog, which ->
                 attempt {
                     profiles.edit(p.id) { o ->
-                        val base = o.optJSONObject("fingerprint") ?: org.json.JSONObject().also { o.put("fingerprint", it) }
-                        base.put("webrtc_policy", values[which])
                         val platforms = o.optJSONObject("platform_fingerprints") ?: org.json.JSONObject().also { o.put("platform_fingerprints", it) }
                         val android = platforms.optJSONObject("android") ?: org.json.JSONObject().also { platforms.put("android", it) }
                         val fp = android.optJSONObject("fingerprint") ?: org.json.JSONObject().also { android.put("fingerprint", it) }
