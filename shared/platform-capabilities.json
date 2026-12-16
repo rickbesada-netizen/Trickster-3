@@ -36,7 +36,8 @@
         "account_profile_import": "implemented_foundation",
         "profile_private_browsing": "implemented_foundation",
         "local_automation_api": "implemented_foundation",
-        "desktop_app_pin_lock": "implemented_foundation"
+        "desktop_app_pin_lock": "implemented_foundation",
+        "temporary_private_profiles": "implemented_foundation"
       }
     },
     "android": {
@@ -65,7 +66,8 @@
         "encrypted_full_profile_backup_restore": "implemented_foundation",
         "live_device_diagnostics": "implemented_foundation",
         "account_profile_import": "implemented_foundation",
-        "profile_private_browsing": "implemented_foundation"
+        "profile_private_browsing": "implemented_foundation",
+        "temporary_private_profiles": "implemented_foundation"
       }
     },
     "ios": {
@@ -109,7 +111,8 @@
         "account_profile_import": "implemented_foundation",
         "profile_private_browsing": "implemented_foundation",
         "local_automation_api": "implemented_foundation",
-        "desktop_app_pin_lock": "implemented_foundation"
+        "desktop_app_pin_lock": "implemented_foundation",
+        "temporary_private_profiles": "implemented_foundation"
       }
     }
   },
