@@ -27,7 +27,12 @@
         "third_party_cookie_blocking": "implemented_foundation",
         "mixed_content_blocking": "partial",
         "socks5_remote_dns": "implemented_foundation",
-        "fingerprint_catalogue": "implemented_foundation"
+        "fingerprint_catalogue": "implemented_foundation",
+        "profile_groups": "implemented_foundation",
+        "encrypted_full_profile_backup_restore": "implemented_foundation",
+        "live_fingerprint_diagnostics": "implemented_foundation",
+        "desktop_update_check": "implemented_foundation",
+        "installer_build": "implemented_foundation"
       }
     },
     "android": {
@@ -52,7 +57,9 @@
         "extensions": "not_implemented",
         "automation": "not_implemented",
         "profile_catalogue": "implemented_foundation",
-        "fingerprint_catalogue": "implemented_foundation"
+        "fingerprint_catalogue": "implemented_foundation",
+        "encrypted_full_profile_backup_restore": "implemented_foundation",
+        "live_device_diagnostics": "implemented_foundation"
       }
     },
     "ios": {
@@ -61,6 +68,38 @@
       "capabilities": {
         "gecko_engine": "not_implemented",
         "fingerprint_catalogue": "reference_only"
+      }
+    },
+    "macos": {
+      "runtime": "Mozilla Firefox desktop",
+      "status": "foundation",
+      "capabilities": {
+        "isolated_profiles": "implemented_foundation",
+        "proxy_basic": "implemented_foundation",
+        "proxy_auth": "not_implemented",
+        "user_agent": "partial",
+        "locale": "partial",
+        "timezone": "not_implemented",
+        "geolocation": "not_implemented",
+        "screen_and_dpr": "partial",
+        "hardware_concurrency": "diagnostic_only",
+        "device_memory": "diagnostic_only",
+        "webgl": "partial",
+        "canvas": "diagnostic_only",
+        "audio": "diagnostic_only",
+        "font_inventory": "diagnostic_only",
+        "webrtc_policy": "not_implemented",
+        "extensions": "not_implemented",
+        "automation": "foundation",
+        "tracker_protection": "implemented_foundation",
+        "third_party_cookie_blocking": "implemented_foundation",
+        "mixed_content_blocking": "partial",
+        "socks5_remote_dns": "implemented_foundation",
+        "fingerprint_catalogue": "implemented_foundation",
+        "encrypted_full_profile_backup_restore": "implemented_foundation",
+        "live_fingerprint_diagnostics": "implemented_foundation",
+        "desktop_update_check": "implemented_foundation",
+        "app_packaging": "implemented_foundation"
       }
     }
   },
