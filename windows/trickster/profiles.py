@@ -140,6 +140,8 @@ def duplicate_profile(profile_id: str, new_name: str | None = None) -> dict[str,
     duplicate["sync"] = {"enabled": False, "revision": 0, "last_synced_at": None}
     for key in ("cloud_id", "cloud_stamp", "proxy_auth_status"):
         duplicate.pop(key, None)
+    if duplicate.get("settings", {}).get("proxy"):
+        duplicate["settings"]["proxy"]["password_ref"] = None
     # A duplicate starts with fresh per-profile entropy while retaining the
     # selected device family/model. Canvas/audio modes remain native today.
     seed_records = [duplicate.get("fingerprint", {})]
@@ -188,5 +190,7 @@ def import_profile(source: str | Path, new_name: str | None = None) -> dict[str,
     data["sync"] = {"enabled": False, "revision": 0, "last_synced_at": None}
     for key in ("cloud_id", "cloud_stamp", "proxy_auth_status"):
         data.pop(key, None)
+    if data.get("settings", {}).get("proxy"):
+        data["settings"]["proxy"]["password_ref"] = None
     save_profile(data)
     return data
