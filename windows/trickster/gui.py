@@ -31,6 +31,7 @@ class TricksterWindow:
         self.platform = "windows" if platform.system() == "Windows" else "macos"
         self.cloud = CloudSync()
         self.api_server = None
+        self.drivers = []
 
         header = ttk.Frame(root, padding=14)
         header.pack(fill="x")
@@ -422,6 +423,7 @@ class TricksterWindow:
                 if proxy.get("password_ref"):
                     driver = launch_firefox(profile)
                     driver.get("about:blank")
+                    self.drivers.append(driver)
                     message = f"{profile['name']} is running with authenticated proxy support. This launch uses WebDriver."
                 else:
                     process = open_firefox(profile)
