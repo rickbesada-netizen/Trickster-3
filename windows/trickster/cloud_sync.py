@@ -53,7 +53,7 @@ class CloudSync:
     def email(self) -> str:
         return self._get("email") or ""
 
-    def _request(self, path: str, payload: dict[str, Any] | None = None, token: str | None = None) -> Any:
+    def _request(self, path: str, payload: dict[str, Any] | None = None, token: str | None = None, method: str = "GET", extra_headers: dict[str, str] | None = None) -> Any:
         headers = {"apikey": self.anon, "Accept": "application/json", "User-Agent": "Trickster-3-Desktop"}
         data = None
         if payload is not None:
@@ -61,7 +61,9 @@ class CloudSync:
             data = json.dumps(payload).encode("utf-8")
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        request = urllib.request.Request(self.base + path, data=data, headers=headers)
+        if extra_headers:
+            headers.update(extra_headers)
+        request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 raw = response.read().decode("utf-8")
@@ -211,6 +213,103 @@ class CloudSync:
             profile.setdefault("sync", {}).update({"enabled": True})
             save_profile(profile)
         return {"added": added, "updated": updated, "total": len(rows)}
+
+
+    @staticmethod
+    def _portable_profile(profile: dict[str, Any]) -> dict[str, Any]:
+        """Keep all platform fingerprints while removing device-local secret references."""
+        data = json.loads(json.dumps(profile))
+        for key in ("cloud_stamp", "proxy_auth_status", "last_opened", "number", "cloud_id", "cloud_sync"):
+            data.pop(key, None)
+        proxy = data.get("settings", {}).get("proxy")
+        if isinstance(proxy, dict):
+            proxy.pop("password_ref", None)
+        for platform in ("windows", "macos", "android", "ios"):
+            config = data.get("platform_fingerprints", {}).get(platform, {})
+            proxy = config.get("settings", {}).get("proxy")
+            if isinstance(proxy, dict):
+                proxy.pop("password_ref", None)
+        data.setdefault("sync", {}).update({"enabled": True})
+        return data
+
+    @staticmethod
+    def _content_hash(profile: dict[str, Any]) -> str:
+        raw = json.dumps(profile, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def publish_profile(self, profile_id: str) -> dict[str, Any]:
+        """Publish a full T3 profile with revision checks; never overwrite a concurrent edit."""
+        from .profiles import load_profile
+        org = self._get("org")
+        if not org:
+            raise CloudSyncError("Sign in first.")
+        profile = load_profile(profile_id)
+        portable = self._portable_profile(profile)
+        digest = self._content_hash(portable)
+        query = ("/rest/v1/trickster3_profiles?org_id=eq." + urllib.parse.quote(org)
+                 + "&profile_id=eq." + urllib.parse.quote(profile_id))
+        rows = self._call(query)
+        if rows:
+            remote = rows[0]
+            base = profile.get("cloud_sync") or {}
+            if int(base.get("revision", 0)) != int(remote["revision"]):
+                if remote.get("content_hash") == digest:
+                    return {"revision": int(remote["revision"]), "created": False, "unchanged": True}
+                raise CloudSyncError("Sync conflict: this profile has changed on another device. Your local copy has been kept.")
+            revision = int(remote["revision"]) + 1
+            payload = {"profile_json": portable, "revision": revision, "content_hash": digest}
+            self._request(query + "&revision=eq." + str(remote["revision"]), payload,
+                          token=self._token(), method="PATCH",
+                          extra_headers={"Prefer": "return=representation"})
+        else:
+            revision = 1
+            payload = {"org_id": org, "profile_id": profile_id, "profile_json": portable,
+                       "revision": revision, "content_hash": digest}
+            self._request("/rest/v1/trickster3_profiles", payload, token=self._token(),
+                          method="POST", extra_headers={"Prefer": "return=representation"})
+        profile["cloud_sync"] = {"revision": revision, "content_hash": digest}
+        save_profile(profile)
+        return {"revision": revision, "created": not bool(rows), "unchanged": False}
+
+    def pull_native_profiles(self) -> dict[str, int]:
+        """Pull T3 profiles; keep local edits when both devices changed the same profile."""
+        from .profiles import create_profile
+        org = self._get("org")
+        if not org:
+            raise CloudSyncError("Sign in first.")
+        path = ("/rest/v1/trickster3_profiles?select=profile_id,profile_json,revision,content_hash"
+                "&org_id=eq." + urllib.parse.quote(org) + "&order=updated_at.asc&limit=500")
+        rows = self._call(path)
+        local = {p["id"]: p for p in list_profiles()}
+        added = updated = conflicts = 0
+        for row in rows:
+            pid, remote = str(row.get("profile_id") or ""), row.get("profile_json")
+            if not pid or not isinstance(remote, dict):
+                continue
+            current = local.get(pid)
+            if current is None:
+                imported = self._portable_profile(remote)
+                imported["cloud_sync"] = {"revision": int(row["revision"]), "content_hash": row["content_hash"]}
+                create_profile(str(imported.get("name") or "Synced profile"), pid)
+                save_profile(imported)
+                added += 1
+                continue
+            base = current.get("cloud_sync") or {}
+            local_hash = self._content_hash(self._portable_profile(current))
+            remote_hash = str(row.get("content_hash") or "")
+            if local_hash == remote_hash:
+                current["cloud_sync"] = {"revision": int(row["revision"]), "content_hash": remote_hash}
+                save_profile(current)
+                continue
+            if not base or (local_hash != base.get("content_hash") and remote_hash != base.get("content_hash")):
+                conflicts += 1
+                continue
+            if int(row["revision"]) > int(base.get("revision", 0)):
+                imported = self._portable_profile(remote)
+                imported["cloud_sync"] = {"revision": int(row["revision"]), "content_hash": remote_hash}
+                save_profile(imported)
+                updated += 1
+        return {"added": added, "updated": updated, "conflicts": conflicts, "total": len(rows)}
 
     def forget(self, profile_id: str) -> None:
         PROFILE_ROOT.mkdir(parents=True, exist_ok=True)
