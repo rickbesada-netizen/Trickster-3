@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import getpass
 import platform
+import shutil
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -18,13 +19,14 @@ from .updater import available_update, download_and_open
 from .version import BUILD_NUMBER, VERSION
 from .profiles import (
     create_profile, delete_profile, duplicate_profile, export_profile,
-    import_profile, list_profiles, load_profile, save_profile,
+    import_profile, list_profiles, load_profile, save_profile, cleanup_temporary_profiles,
 )
 
 
 class TricksterWindow:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        cleanup_temporary_profiles()
         if has_app_pin() and not self._unlock_prompt():
             raise SystemExit("App lock cancelled.")
         self.root.title("Trickster 3 — Gecko Profile Manager")
@@ -119,6 +121,18 @@ class TricksterWindow:
             self.refresh()
         except Exception as exc:
             messagebox.showerror("Create profile", str(exc), parent=self.root)
+
+    def create_temporary(self) -> None:
+        try:
+            profile = create_profile("Temporary private profile")
+            profile.setdefault("settings", {})["temporary"] = True
+            profile["settings"]["private_browsing"] = True
+            save_profile(profile)
+            self.refresh()
+            self.selected_id = profile["id"]
+            self.launch()
+        except Exception as exc:
+            messagebox.showerror("Temporary profile", str(exc), parent=self.root)
 
     def rename(self) -> None:
         profile = self._profile()
