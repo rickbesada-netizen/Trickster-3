@@ -1110,5 +1110,105 @@
         "longitude": 28.0473
       }
     }
-  ]
+  ],
+  "templates": {
+    "windows_desktop_nvidia": {
+      "platform": "windows",
+      "device_class": "desktop",
+      "device_model": "NVIDIA GeForce RTX 3070",
+      "screen": {
+        "width": 1920,
+        "height": 1080,
+        "device_scale_factor": 1,
+        "touch": false,
+        "mobile": false
+      },
+      "hardware": {
+        "hardware_concurrency": 12,
+        "device_memory_gb": 16
+      },
+      "locale": "en-AU",
+      "timezone_id": "Australia/Melbourne",
+      "geolocation": {
+        "latitude": -37.8136,
+        "longitude": 144.9631
+      },
+      "webgl_vendor": "Google Inc. (NVIDIA)",
+      "webgl_renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fonts": [
+        "Arial",
+        "Calibri",
+        "Cambria",
+        "Segoe UI",
+        "Times New Roman",
+        "Verdana",
+        "Consolas"
+      ]
+    },
+    "windows_laptop_intel": {
+      "platform": "windows",
+      "device_class": "laptop",
+      "device_model": "Intel UHD Graphics 620",
+      "screen": {
+        "width": 1366,
+        "height": 768,
+        "device_scale_factor": 1,
+        "touch": false,
+        "mobile": false
+      },
+      "hardware": {
+        "hardware_concurrency": 8,
+        "device_memory_gb": 8
+      },
+      "locale": "en-AU",
+      "timezone_id": "Australia/Sydney",
+      "geolocation": {
+        "latitude": -33.8688,
+        "longitude": 151.2093
+      },
+      "webgl_vendor": "Google Inc. (Intel)",
+      "webgl_renderer": "ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "fonts": [
+        "Arial",
+        "Calibri",
+        "Cambria",
+        "Segoe UI",
+        "Times New Roman",
+        "Verdana",
+        "Consolas"
+      ]
+    },
+    "macos_desktop": {
+      "platform": "macos",
+      "device_class": "desktop",
+      "device_model": "Apple M2",
+      "screen": {
+        "width": 1728,
+        "height": 1117,
+        "device_scale_factor": 2,
+        "touch": false,
+        "mobile": false
+      },
+      "hardware": {
+        "hardware_concurrency": 8,
+        "device_memory_gb": 16
+      },
+      "locale": "en-AU",
+      "timezone_id": "Australia/Melbourne",
+      "geolocation": {
+        "latitude": -37.8136,
+        "longitude": 144.9631
+      },
+      "webgl_vendor": "Google Inc. (Apple)",
+      "webgl_renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+      "fonts": [
+        "Helvetica Neue",
+        "Arial",
+        "Times New Roman",
+        "SF Pro",
+        "Menlo",
+        "Courier New"
+      ]
+    }
+  }
 }
