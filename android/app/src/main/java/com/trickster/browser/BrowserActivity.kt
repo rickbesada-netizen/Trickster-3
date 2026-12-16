@@ -85,14 +85,24 @@ class BrowserActivity : AppCompatActivity() {
 
         profile = prof; proxy = Profiles(this).proxy(prof)
         val dir = File(filesDir, "gecko/" + pid.replace(Regex("[^A-Za-z0-9_]"), "_")).apply { mkdirs() }
+        val profileSettings = profile.json.optJSONObject("settings") ?: JSONObject()
+        val fingerprint = profile.json.optJSONObject("fingerprint") ?: JSONObject()
+        val locale = profileSettings.optString("locale", "")
         val builder = GeckoRuntimeSettings.Builder()
             .arguments(arrayOf("-profile", dir.absolutePath))
             .remoteDebuggingEnabled(false)
+        if (locale.isNotBlank()) builder.locales(arrayOf(locale))
 
         // Network settings are handed to the engine through its start-up file, before it connects to anything.
         // With a proxy there is no direct fallback: if the proxy is down, pages fail.
         val p = proxy
         val prefs = StringBuilder("prefs:\n")
+        val languages = profileSettings.optString("accept_languages", "")
+        if (languages.isNotBlank()) prefs.append("  intl.accept_languages: \"$languages\"\n")
+        val webglVendor = fingerprint.optString("webgl_vendor", "")
+        val webglRenderer = fingerprint.optString("webgl_renderer", "")
+        if (webglVendor.isNotBlank()) prefs.append("  webgl.override-unmasked-vendor: \"$webglVendor\"\n")
+        if (webglRenderer.isNotBlank()) prefs.append("  webgl.override-unmasked-renderer: \"$webglRenderer\"\n")
         if (p != null) {
             val bad = Proxy.problem(p.type, p.host, p.port, p.username, p.password)
             if (bad != null) { toast(bad); finish(); return }
@@ -182,10 +192,13 @@ class BrowserActivity : AppCompatActivity() {
     private inner class Tab(var waitingUrl: String?, val openedByPage: Boolean = false, val isPrivate: Boolean = false) {
         // No user-agent override: this engine is Firefox, and claiming to be Chrome on a Mac makes
         // Google's sign-in refuse it ("browser may not be secure"). It identifies as what it is.
+        private val mobilePreset = profile.json.optJSONObject("settings")?.optJSONObject("screen")
+            ?.optBoolean("mobile", !DesktopSites.on(this@BrowserActivity)) ?: !DesktopSites.on(this@BrowserActivity)
+        private val desktopMode = DesktopSites.on(this@BrowserActivity) || !mobilePreset
         val session = GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(isPrivate)
             .useTrackingProtection(isPrivate || browserLibrary.blockTrackers)
-            .userAgentMode(if (DesktopSites.on(this@BrowserActivity)) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
-            .viewportMode(if (DesktopSites.on(this@BrowserActivity)) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
+            .userAgentMode(if (desktopMode) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+            .viewportMode(if (desktopMode) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
             .build())
         var url = waitingUrl ?: ""
         var title = ""
