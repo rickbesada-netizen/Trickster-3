@@ -219,7 +219,9 @@ class TricksterWindow:
                 if password:
                     if not username: raise ValueError("Enter the proxy username as well as its password.")
                     set_proxy_password(profile["id"], password)
-                password_ref = profile["id"] if get_proxy_password(profile["id"]) else None
+                else:
+                    delete_proxy_password(profile["id"])
+                password_ref = profile["id"] if password else None
                 settings = profile.setdefault("settings", {})
                 settings["proxy"] = {"type": kind, "host": host, "port": port, "username": username or None, "password_ref": password_ref}
                 save_profile(profile); dialog.destroy(); self.refresh()
