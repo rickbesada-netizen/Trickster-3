@@ -25,6 +25,8 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
     options.add_argument("-profile")
     options.add_argument(str(data_dir))
     options.set_preference("intl.accept_languages", settings.get("accept_languages", "en-US,en"))
+    if settings.get("locale"):
+        options.set_preference("intl.locale.requested", settings["locale"])
 
     user_agent = settings.get("user_agent")
     if user_agent:
@@ -41,6 +43,12 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
         options.set_preference("security.mixed_content.block_active_content", True)
 
     fingerprint = profile.get("fingerprint", {})
+    # Firefox-specific WebGL override preferences. Actual rendering still
+    # depends on the host GPU and driver, so diagnostics remain essential.
+    if fingerprint.get("webgl_vendor"):
+        options.set_preference("webgl.override-unmasked-vendor", fingerprint["webgl_vendor"])
+    if fingerprint.get("webgl_renderer"):
+        options.set_preference("webgl.override-unmasked-renderer", fingerprint["webgl_renderer"])
     if fingerprint.get("webrtc_policy") == "disable_non_proxied_udp":
         options.set_preference("media.peerconnection.ice.proxy_only", True)
         options.set_preference("media.peerconnection.ice.no_host", True)
