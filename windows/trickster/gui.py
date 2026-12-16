@@ -11,7 +11,7 @@ from .cloud_sync import CloudSync
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .fingerprints import apply_device_preset, available_locales, available_presets
 from .diagnostics import collect_diagnostics
-from .launcher import launch_firefox
+from .launcher import launch_firefox, open_firefox
 from .updater import available_update, download_and_open
 from .version import BUILD_NUMBER, VERSION
 from .profiles import (
@@ -393,9 +393,15 @@ class TricksterWindow:
         self.status.set(f"Launching {profile['name']}…")
         def run():
             try:
-                driver = launch_firefox(profile)
-                driver.get("about:blank")
-                self.root.after(0, lambda: self.status.set(f"{profile['name']} is running in Firefox."))
+                proxy = profile.get("settings", {}).get("proxy") or {}
+                if proxy.get("password_ref"):
+                    driver = launch_firefox(profile)
+                    driver.get("about:blank")
+                    message = f"{profile['name']} is running with authenticated proxy support. This launch uses WebDriver."
+                else:
+                    process = open_firefox(profile)
+                    message = f"{profile['name']} is running in native Firefox (PID {process.pid}); websites do not see WebDriver automation."
+                self.root.after(0, lambda: self.status.set(message))
             except Exception as exc:
                 self.root.after(0, lambda: messagebox.showerror("Firefox launch failed", str(exc), parent=self.root))
         threading.Thread(target=run, daemon=True).start()
