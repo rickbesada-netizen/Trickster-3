@@ -34,7 +34,8 @@
         "desktop_update_check": "implemented_foundation",
         "installer_build": "implemented_foundation",
         "account_profile_import": "implemented_foundation",
-        "profile_private_browsing": "implemented_foundation"
+        "profile_private_browsing": "implemented_foundation",
+        "local_automation_api": "implemented_foundation"
       }
     },
     "android": {
@@ -105,7 +106,8 @@
         "desktop_update_check": "implemented_foundation",
         "app_packaging": "implemented_foundation",
         "account_profile_import": "implemented_foundation",
-        "profile_private_browsing": "implemented_foundation"
+        "profile_private_browsing": "implemented_foundation",
+        "local_automation_api": "implemented_foundation"
       }
     }
   },
