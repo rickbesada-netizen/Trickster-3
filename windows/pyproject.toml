@@ -15,3 +15,6 @@ trickster = "trickster.__main__:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["trickster*"]
+
+[tool.setuptools.package-data]
+trickster = ["device-catalogue.json"]
