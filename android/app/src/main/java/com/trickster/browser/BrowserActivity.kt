@@ -104,6 +104,10 @@ class BrowserActivity : AppCompatActivity() {
         val webglRenderer = fingerprint.optString("webgl_renderer", "")
         if (webglVendor.isNotBlank()) prefs.append("  webgl.override-unmasked-vendor: \"$webglVendor\"\n")
         if (webglRenderer.isNotBlank()) prefs.append("  webgl.override-unmasked-renderer: \"$webglRenderer\"\n")
+        when (fingerprint.optString("webrtc_policy", "default")) {
+            "disable" -> prefs.append("  media.peerconnection.enabled: false\n")
+            "disable_non_proxied_udp" -> prefs.append("  media.peerconnection.ice.proxy_only: true\n  media.peerconnection.ice.no_host: true\n")
+        }
         if (p != null) {
             val bad = Proxy.problem(p.type, p.host, p.port, p.username, p.password)
             if (bad != null) { toast(bad); finish(); return }
