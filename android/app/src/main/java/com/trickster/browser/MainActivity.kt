@@ -360,7 +360,7 @@ class MainActivity : AppCompatActivity() {
             ?.optJSONObject("fingerprint")?.optString("webrtc_policy")
             ?: p.json.optJSONObject("fingerprint")?.optString("webrtc_policy", "default") ?: "default"
         val selected = values.indexOf(current).coerceAtLeast(0)
-        AlertDialog.Builder(this).setTitle("WebRTC privacy · undefined")
+        AlertDialog.Builder(this).setTitle("WebRTC privacy · " + p.name)
             .setSingleChoiceItems(policies, selected) { dialog, which ->
                 attempt {
                     profiles.edit(p.id) { o ->
