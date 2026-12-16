@@ -43,7 +43,7 @@ class CloudSync:
     def _delete(self, key: str) -> None:
         try:
             keyring.delete_password(SERVICE, key)
-        except keyring.errors.PasswordDeleteError:
+        except Exception:
             pass
 
     def signed_in(self) -> bool:
