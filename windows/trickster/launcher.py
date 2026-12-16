@@ -1,17 +1,19 @@
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
 import json
+import os
+import shutil
+import subprocess
 import tempfile
 import zipfile
-
-from .credentials import get_proxy_password
+from pathlib import Path
+from typing import Any
 
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
+from .credentials import get_proxy_password
 from .profiles import profile_path
 
 
@@ -44,17 +46,13 @@ def _proxy_auth_extension(profile_id: str, username: str, password: str) -> Path
     return path
 
 
-def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> webdriver.Firefox:
-    """Launch desktop Mozilla Firefox with isolated persistent storage for this profile.
-
-    Selenium Manager resolves geckodriver when it is not already installed.
-    The user's Firefox installation remains the actual browser engine.
-    """
+def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = None):
     folder = profile_path(str(profile["id"]))
     data_dir = folder / "firefox-data"
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    platform_config = profile.get("platform_fingerprints", {}).get("windows", {})
+    platform_name = "windows" if os.name == "nt" else "macos"
+    platform_config = profile.get("platform_fingerprints", {}).get(platform_name, {})
     settings = {**profile.get("settings", {}), **platform_config.get("settings", {})}
     fingerprint = platform_config.get("fingerprint") or profile.get("fingerprint", {})
     options = Options()
@@ -78,8 +76,6 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
     if privacy.get("block_mixed_content", True):
         options.set_preference("security.mixed_content.block_active_content", True)
 
-    # Firefox-specific WebGL override preferences. Actual rendering still
-    # depends on the host GPU and driver, so diagnostics remain essential.
     if fingerprint.get("webgl_vendor"):
         options.set_preference("webgl.override-unmasked-vendor", fingerprint["webgl_vendor"])
     if fingerprint.get("webgl_renderer"):
@@ -118,10 +114,59 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
     screen = settings.get("screen", {})
     width = int(screen.get("width", 1280))
     height = int(screen.get("height", 800))
-
     if firefox_binary:
         options.binary_location = str(Path(firefox_binary))
+    return options, settings, width, height, data_dir
 
+
+def _find_firefox() -> str:
+    found = shutil.which("firefox")
+    if found:
+        return found
+    if os.name == "nt":
+        candidates = [
+            Path(os.environ.get("PROGRAMFILES", "C:/Program Files")) / "Mozilla Firefox" / "firefox.exe",
+            Path(os.environ.get("PROGRAMFILES(X86)", "C:/Program Files (x86)")) / "Mozilla Firefox" / "firefox.exe",
+            Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Mozilla Firefox" / "firefox.exe",
+        ]
+    elif os.sys.platform == "darwin":
+        candidates = [Path("/Applications/Firefox.app/Contents/MacOS/firefox")]
+    else:
+        candidates = [Path("/usr/bin/firefox"), Path("/usr/lib/firefox/firefox")]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    raise FileNotFoundError("Mozilla Firefox was not found. Install Firefox or add it to PATH.")
+
+
+def open_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> subprocess.Popen:
+    """Launch normal Firefox directly, without WebDriver automation being exposed to websites."""
+    options, settings, width, height, data_dir = _options_for_profile(profile, firefox_binary)
+    proxy = settings.get("proxy") or {}
+    if proxy.get("password_ref"):
+        raise RuntimeError("Authenticated proxy profiles must use the managed WebDriver launch so proxy credentials can be supplied.")
+    preferences = options.preferences
+    user_js = "\n".join(
+        f"user_pref({json.dumps(key)}, {json.dumps(value)});"
+        for key, value in sorted(preferences.items())
+    ) + "\n"
+    (data_dir / "user.js").write_text(user_js, encoding="utf-8")
+    binary = firefox_binary or _find_firefox()
+    args = [binary, "-no-remote", "-new-instance", "-profile", str(data_dir)]
+    kwargs: dict[str, Any] = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        kwargs["start_new_session"] = True
+    return subprocess.Popen(args, **kwargs)
+
+
+def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> webdriver.Firefox:
+    """Launch Firefox under WebDriver for diagnostics or profiles requiring proxy authentication.
+
+    Normal browsing uses open_firefox() directly so navigator.webdriver is not enabled.
+    """
+    options, settings, width, height, _data_dir = _options_for_profile(profile, firefox_binary)
     driver = webdriver.Firefox(service=Service(), options=options)
     try:
         proxy = settings.get("proxy") or {}
