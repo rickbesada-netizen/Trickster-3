@@ -31,6 +31,14 @@ class EncryptedBackupTests(unittest.TestCase):
         restored_data = self.root / restored["id"] / "firefox-data" / "test-data.txt"
         self.assertEqual(restored_data.read_text(), "private browser data")
 
+    def test_backup_refuses_to_copy_a_live_firefox_profile(self):
+        create_profile("Live profile", "live_profile")
+        firefox = self.root / "live_profile" / "firefox-data"
+        firefox.mkdir()
+        (firefox / "parent.lock").write_text("locked")
+        with self.assertRaisesRegex(RuntimeError, "Close this Firefox profile"):
+            create_backup("live_profile", Path(self.temp.name) / "live.t3backup", "correct-horse-battery")
+
     def test_wrong_password_is_rejected(self):
         create_profile("Backup source", "backup_source")
         destination = Path(self.temp.name) / "profile.t3backup"
