@@ -14,19 +14,20 @@
         "timezone": "not_implemented",
         "geolocation": "not_implemented",
         "screen_and_dpr": "partial",
-        "hardware_concurrency": "not_implemented",
-        "device_memory": "not_implemented",
-        "webgl": "diagnostic_only",
+        "hardware_concurrency": "diagnostic_only",
+        "device_memory": "diagnostic_only",
+        "webgl": "partial",
         "canvas": "diagnostic_only",
         "audio": "diagnostic_only",
-        "font_inventory": "not_implemented",
+        "font_inventory": "diagnostic_only",
         "webrtc_policy": "not_implemented",
         "extensions": "not_implemented",
         "automation": "foundation",
         "tracker_protection": "implemented_foundation",
         "third_party_cookie_blocking": "implemented_foundation",
         "mixed_content_blocking": "partial",
-        "socks5_remote_dns": "implemented_foundation"
+        "socks5_remote_dns": "implemented_foundation",
+        "fingerprint_catalogue": "implemented_foundation"
       }
     },
     "android": {
@@ -36,21 +37,30 @@
         "isolated_profiles": "implemented_foundation",
         "proxy_basic": "implemented_foundation",
         "proxy_auth": "implemented_foundation",
-        "user_agent": "not_implemented",
-        "locale": "not_implemented",
+        "user_agent": "partial",
+        "locale": "partial",
         "timezone": "not_implemented",
         "geolocation": "not_implemented",
-        "screen_and_dpr": "diagnostic_only",
+        "screen_and_dpr": "partial",
         "hardware_concurrency": "diagnostic_only",
         "device_memory": "diagnostic_only",
-        "webgl": "diagnostic_only",
+        "webgl": "partial",
         "canvas": "diagnostic_only",
         "audio": "diagnostic_only",
         "font_inventory": "diagnostic_only",
         "webrtc_policy": "implemented_foundation",
         "extensions": "not_implemented",
         "automation": "not_implemented",
-        "profile_catalogue": "implemented_foundation"
+        "profile_catalogue": "implemented_foundation",
+        "fingerprint_catalogue": "implemented_foundation"
+      }
+    },
+    "ios": {
+      "runtime": "Apple WebKit (not Gecko)",
+      "status": "unsupported",
+      "capabilities": {
+        "gecko_engine": "not_implemented",
+        "fingerprint_catalogue": "reference_only"
       }
     }
   },
@@ -59,6 +69,7 @@
     "implemented_foundation": "Basic implementation exists; not full product parity.",
     "partial": "Only some settings are applied; test coverage incomplete.",
     "diagnostic_only": "Can be inspected, but is not modified.",
-    "not_implemented": "Not yet implemented."
+    "not_implemented": "Not yet implemented.",
+    "reference_only": "Catalogue information is available, but the platform cannot run the Gecko engine or apply the preset."
   }
 }
