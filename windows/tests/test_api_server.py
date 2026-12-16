@@ -1,5 +1,6 @@
 import json
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -45,6 +46,18 @@ class LocalApiTests(unittest.TestCase):
         status, body = self.request("/health")
         self.assertEqual(status, 401)
         self.assertIn("Bearer token", body["error"])
+
+    def test_async_task_queue_reports_completion(self):
+        status, task = self.request("/tasks", "POST", {"action": "create_profile", "name": "Queued profile"}, self.token)
+        self.assertEqual(status, 202)
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            status, current = self.request("/tasks/" + task["id"], token=self.token)
+            if current["status"] in ("succeeded", "failed"):
+                break
+            time.sleep(0.02)
+        self.assertEqual(current["status"], "succeeded")
+        self.assertEqual(current["result"]["name"], "Queued profile")
 
     def test_create_and_list_profile(self):
         status, created = self.request("/profiles", "POST", {"name": "API profile"}, self.token)
