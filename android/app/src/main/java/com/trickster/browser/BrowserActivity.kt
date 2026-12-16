@@ -65,6 +65,8 @@ class BrowserActivity : AppCompatActivity() {
     private var runtime: GeckoRuntime? = null
     private lateinit var statusLine: android.widget.TextView
     private var loaded = false
+    private var filterReady = false
+    private var logins: org.json.JSONArray? = null   // waiting to go into the browser
     private var startUrl = ""
     private lateinit var fillBar: LinearLayout
     private lateinit var store: PasswordStore
@@ -152,11 +154,27 @@ class BrowserActivity : AppCompatActivity() {
 
         // The first page waits for the adult-site filter, so nothing can open before it is ready.
         runtime!!.webExtensionController.ensureBuiltIn("resource://android/assets/strictblocker/", "strictblocker@trickster")
-            .accept({ openStart() }, { toast("The adult-site filter couldn't start, so this profile was closed."); finish() })
+            .accept({ filterReady = true; openStart() }, { toast("The adult-site filter couldn't start, so this profile was closed."); finish() })
+        logins = CloudSync.take(this, pid)?.let { CloudSync.forBrowser(it) }
+        if (logins != null) {
+            statusLine.text = "Copying saved logins..."
+            Handler(Looper.getMainLooper()).postDelayed({ if (logins != null) loginsDone("The saved logins took too long, so this profile is signed out.") }, 20000)
+        }
         runtime!!.webExtensionController.ensureBuiltIn("resource://android/assets/messaging/", "logins@trickster.app")
             .accept({ ext ->
                 loginHelper = ext
                 tabs.forEach { linkLoginHelper(it) }
+                ext?.setMessageDelegate(object : WebExtension.MessageDelegate {
+                    override fun onConnect(p: WebExtension.Port) {
+                        p.setDelegate(object : WebExtension.PortDelegate {
+                            override fun onPortMessage(message: Any, p2: WebExtension.Port) {
+                                val m = message as? JSONObject ?: return
+                                if (m.optString("type") == "done") runOnUiThread { loginsDone("Copied ${m.optInt("ok")} of ${m.optInt("total")} saved logins. This phone now keeps its own.") }
+                            }
+                        })
+                        logins?.let { p.postMessage(JSONObject().put("type", "cookies").put("cookies", it)) }
+                    }
+                }, "trickster")
             }, { helperLine.text = "Password helper couldn't start." })
     }
 
@@ -777,8 +795,10 @@ class BrowserActivity : AppCompatActivity() {
             }.setNegativeButton("Close", null).show()
     }
 
+    private fun loginsDone(text: String) { if (logins == null) return; logins = null; statusLine.text = text; openStart() }
+
     private fun openStart() {
-        if (loaded) return
+        if (loaded || !filterReady || logins != null) return
         loaded = true
         session.loadUri(startUrl)
     }

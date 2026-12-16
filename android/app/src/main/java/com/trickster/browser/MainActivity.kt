@@ -24,6 +24,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var search: EditText
     private var waiting = false
+    private var all: List<Profile> = emptyList()
+    private lateinit var account: android.widget.Button
+    private lateinit var sync: CloudSync
+    private var syncing = false
     // The browser closes with a result when a website belongs to another profile.
     private val browser: androidx.activity.result.ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val id = r.data?.getStringExtra("profile")
@@ -32,7 +36,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        profiles = Profiles(this)
+        profiles = Profiles(this); Cloud.init(this); sync = CloudSync(this, profiles)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
         Ui.keepClear(root, 16)
         val top = LinearLayout(this)
@@ -56,30 +60,99 @@ class MainActivity : AppCompatActivity() {
             val on = !AppLock.enabled(this)
             if (on && !AppLock.available(this)) toast("Set up a screen lock on this phone first.") else { AppLock.setEnabled(this, on); label() }
         }
+        account = Ui.button(this, "", false) { accountDialog() }
+        root.addView(account, Ui.lp(this, 8))
         root.addView(lock, Ui.lp(this, 8))
         root.addView(Ui.button(this, "Check for updates (build ${BuildConfig.VERSION_CODE})", false) { Updates.check(this, true) }, Ui.lp(this, 8))
         setContentView(root)
         Updates.check(this, false)
     }
 
-    override fun onStart() { super.onStart(); AppLock.onStart(this, LockActivity::class.java); render() }
+    override fun onStart() { super.onStart(); AppLock.onStart(this, LockActivity::class.java); reload() }
     override fun onStop() { AppLock.onStop(); super.onStop() }
+
+    private fun reload() {
+        all = profiles.list()
+        account.text = if (Cloud.signedIn) "Account: ${Cloud.email}" else "Sign in to your Trickster account"
+        render()
+    }
+
+    private fun accountDialog() {
+        if (!Cloud.signedIn) { signInDialog(); return }
+        AlertDialog.Builder(this).setTitle(Cloud.email).setItems(arrayOf("Get profiles from my account", "Sign out")) { _, i ->
+            if (i == 0) syncNow() else AlertDialog.Builder(this).setTitle("Sign out?")
+                .setMessage("Profiles already copied to this phone stay here, with their logins. Delete them yourself if you're handing the phone to someone else.")
+                .setPositiveButton("Sign out") { _, _ -> Cloud.signOut(); reload() }.setNegativeButton("Cancel", null).show()
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun signInDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val mail = EditText(this).apply { hint = "Email"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS }
+        val pass = EditText(this).apply { hint = "Password"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        box.addView(mail); box.addView(pass)
+        val d = AlertDialog.Builder(this).setTitle("Sign in").setMessage("Use the same email and password as Trickster 2.").setView(pad(box))
+            .setPositiveButton("Sign in", null).setNegativeButton("Cancel", null).show()
+        val go = d.getButton(AlertDialog.BUTTON_POSITIVE)
+        go.setOnClickListener {
+            val m = mail.text.toString().trim(); val p = pass.text.toString()
+            if (m.isEmpty() || p.isEmpty()) { toast("Enter your email and password."); return@setOnClickListener }
+            go.isEnabled = false
+            background({ Cloud.signIn(m, p) }) { _, problem ->
+                if (problem == null) { d.dismiss(); reload(); syncNow() } else { go.isEnabled = true; toast(problem) }
+            }
+        }
+    }
+
+    private fun syncNow() {
+        if (syncing) return
+        syncing = true; status.text = "Getting your profiles..."
+        background({ sync.run() }) { r, problem ->
+            syncing = false
+            status.text = problem ?: "${r!!.total} in your account. ${r.added} added, ${r.updated} updated."
+            reload()
+        }
+    }
+
+    private fun <T> background(work: () -> T, done: (T?, String?) -> Unit) {
+        kotlin.concurrent.thread {
+            var result: T? = null
+            val problem = try { result = work(); null } catch (e: Exception) { e.message ?: "That didn't work." }
+            runOnUiThread { if (!isFinishing && !isDestroyed) done(result, problem) }
+        }
+    }
+
+    /** The first time an account profile opens, you choose whether to copy its website logins from Trickster 2. */
+    private fun openFirst(p: Profile) {
+        if (p.cloudId == null || !Cloud.signedIn || p.json.optBoolean("logins_offered")) { open(p.id, null, false); return }
+        fun go() { attempt { profiles.edit(p.id) { it.put("logins_offered", true) } }; open(p.id, null, false) }
+        AlertDialog.Builder(this).setTitle("Copy this profile's logins?")
+            .setMessage("Trickster 2 may have saved website logins for ${p.name}.\n\nWebsites will see a new device: Firefox on this phone. Some may ask to verify it's you, or sign the account out. For an important client account, starting signed out is safer.")
+            .setPositiveButton("Copy logins") { _, _ ->
+                status.text = "Getting saved logins..."
+                background({ Cloud.logins(p.cloudId!!).also { if (it.length() > 0) CloudSync.hand(this, p.id, it) }.length() }) { n, problem ->
+                    status.text = ""
+                    if (problem != null) toast(problem) else { if (n == 0) toast("No logins were saved for this profile."); go() }
+                }
+            }
+            .setNegativeButton("Start signed out") { _, _ -> go() }.setNeutralButton("Cancel", null).show()
+    }
 
     private fun render() {
         val q = search.text.toString().trim().lowercase()
-        val all = profiles.list()
-        val shown = all.filter { q.isEmpty() || "${it.name} ${it.group}".lowercase().contains(q) }
+        val shown = all.filter { q.isEmpty() || "${it.name} ${it.group} ${it.client}".lowercase().contains(q) }
         list.removeAllViews()
-        for (p in shown) {
+        for (p in shown.take(200)) {
             val c = Ui.card(this)
             c.addView(Ui.text(this, p.name, 16f, Ui.TEXT, true))
             val proxy = p.json.optJSONObject("settings")?.optJSONObject("proxy")
-            c.addView(Ui.text(this, listOf(p.group, proxy?.let { "${it.optString("type").uppercase()} proxy" } ?: "No proxy",
+            c.addView(Ui.text(this, listOf(p.client, p.group, proxy?.let { "${it.optString("type").uppercase()} proxy" } ?: "No proxy",
                 if (p.lastOpened > 0) "opened " + android.text.format.DateUtils.getRelativeTimeSpanString(p.lastOpened) else "never opened")
                 .filter { it.isNotBlank() }.joinToString("  ·  "), 13f, Ui.MUTED))
             c.setOnClickListener { actions(p) }
             list.addView(c, Ui.lp(this, 8))
         }
+        if (shown.size > 200) list.addView(Ui.text(this, "Showing 200 of ${shown.size}. Search to narrow it down.", 13f, Ui.MUTED), Ui.lp(this, 8))
         if (all.isEmpty()) list.addView(Ui.text(this, "Each profile keeps its own logins and website data. Tap New profile to start.", 15f, Ui.MUTED), Ui.lp(this, 12))
         else if (shown.isEmpty()) list.addView(Ui.text(this, "No profiles match.", 15f, Ui.MUTED), Ui.lp(this, 12))
     }
@@ -87,7 +160,7 @@ class MainActivity : AppCompatActivity() {
     private fun actions(p: Profile) {
         AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Duplicate", "Delete")) { _, i ->
             when (i) {
-                0 -> open(p.id, null, false)
+                0 -> openFirst(p)
                 1 -> open(p.id, null, true)
                 2 -> ask("Rename profile", "Name", p.name) { profiles.rename(p.id, it) }
                 3 -> ask("Group", "Group name", p.group) { v -> profiles.edit(p.id) { it.put("group", v.ifEmpty { "General" }) } }
@@ -96,8 +169,9 @@ class MainActivity : AppCompatActivity() {
                 5 -> proxyDialog(p)
                 6 -> attempt { profiles.duplicate(p.id); toast("Copied the settings. The copy is signed out.") }
                 7 -> AlertDialog.Builder(this).setTitle("Delete ${p.name}?")
-                    .setMessage("This permanently deletes its logins, saved passwords, bookmarks and website data from this phone.")
-                    .setPositiveButton("Delete") { _, _ -> whenClosed { attempt { profiles.delete(p.id) } } }.setNegativeButton("Cancel", null).show()
+                    .setMessage("This permanently deletes its logins, saved passwords, bookmarks and website data from this phone." +
+                        if (p.cloudId != null) " It stays in your Trickster account and in Trickster 2." else "")
+                    .setPositiveButton("Delete") { _, _ -> whenClosed { attempt { profiles.delete(p.id); CloudSync.take(this, p.id); if (p.cloudId != null) sync.forget(p.id) } } }.setNegativeButton("Cancel", null).show()
             }
         }.setNegativeButton("Close", null).show()
     }
@@ -113,7 +187,7 @@ class MainActivity : AppCompatActivity() {
     private fun pad(v: View) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(Ui.dp(context, 22), Ui.dp(context, 8), Ui.dp(context, 22), 0); addView(v, LinearLayout.LayoutParams(-1, -2)) }
 
-    private fun attempt(work: () -> Unit) { try { work() } catch (e: Exception) { toast(e.message ?: "That didn't work.") }; render() }
+    private fun attempt(work: () -> Unit) { try { work() } catch (e: Exception) { toast(e.message ?: "That didn't work.") }; reload() }
 
     private fun proxyDialog(p: Profile) {
         val now = profiles.proxy(p)

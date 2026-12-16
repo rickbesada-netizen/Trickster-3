@@ -27,6 +27,9 @@ class Profile(val json: JSONObject) {
     val id: String get() = json.getString("id")
     val name: String get() = json.optString("name", "Profile")
     val group: String get() = json.optString("group", "")
+    val client: String get() = json.optString("client", "")
+    /** Its name in the Trickster account, or null for a profile made on this phone. */
+    val cloudId: String? get() = json.optString("cloud_id", "").ifEmpty { null }
     val startUrl: String get() = json.optString("start_url", "")
     val lastOpened: Long get() = json.optLong("last_opened", 0)
 }
@@ -44,9 +47,11 @@ class Profiles(private val context: Context) {
         Profile(JSONObject(String(AtomicFile(f).readFully()))).takeIf { ID.matches(it.id) }
     } catch (e: Exception) { null }
 
-    fun create(name: String, group: String = ""): Profile {
+    fun create(name: String): Profile = createWithId(newId(), name)
+
+    fun createWithId(id: String, name: String): Profile {
         val now = Instant.now().toString()
-        val o = JSONObject().put("schema_version", 2).put("id", newId()).put("name", clean(name)).put("group", group.trim().ifEmpty { "General" })
+        val o = JSONObject().put("schema_version", 2).put("id", id).put("name", clean(name)).put("group", "General")
             .put("engine", "gecko").put("created_at", now).put("updated_at", now)
             .put("settings", JSONObject().put("accept_languages", "en-US,en").put("private_browsing", false).put("proxy", JSONObject.NULL))
             .put("fingerprint", JSONObject().put("canvas_mode", "native").put("audio_mode", "native").put("webrtc_policy", "disable_non_proxied_udp"))
@@ -61,7 +66,7 @@ class Profiles(private val context: Context) {
         val now = Instant.now().toString()
         val o = JSONObject(from.json.toString()).put("id", newId()).put("name", (from.name + " copy").take(120))
             .put("created_at", now).put("updated_at", now)
-        o.remove("last_opened"); write(o)
+        o.remove("last_opened"); o.remove("cloud_id"); o.remove("logins_offered"); write(o)
         return Profile(o).also { setProxy(it.id, proxy) }
     }
 
