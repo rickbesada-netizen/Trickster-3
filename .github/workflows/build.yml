@@ -30,6 +30,21 @@ jobs:
       - name: Run tests
         working-directory: windows
         run: python -m unittest discover -s tests -v
+      - name: Build Windows executable
+        working-directory: windows
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name Trickster3 --add-data "trickster/device-catalogue.json;trickster" run_gui.py
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build Windows installer
+        working-directory: windows/installer
+        shell: pwsh
+        run: '& "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe" Trickster3.iss'
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: trickster3-windows-installer
+          path: windows/installer/Output/Trickster-3-Setup.exe
+          if-no-files-found: error
 
   android:
     name: Android app
