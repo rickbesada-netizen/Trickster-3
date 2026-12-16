@@ -9,6 +9,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from .backups import create_backup, restore_backup
 from .api_server import start_api_server
 from .cloud_sync import CloudSync
+from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .fingerprints import apply_device_preset, available_locales, available_presets
 from .diagnostics import collect_diagnostics
@@ -24,6 +25,8 @@ from .profiles import (
 class TricksterWindow:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        if has_app_pin() and not self._unlock_prompt():
+            raise SystemExit("App lock cancelled.")
         self.root.title("Trickster 3 — Gecko Profile Manager")
         self.root.geometry("1040x650")
         self.root.minsize(820, 520)
@@ -63,7 +66,7 @@ class TricksterWindow:
             ("Delete", self.delete), ("Private mode", self.private_mode), ("Fingerprint", self.fingerprint),
             ("Proxy", self.proxy), ("Export config", self.export),
             ("Import config", self.import_config), ("Encrypted backup", self.backup),
-            ("Restore backup", self.restore), ("Automation API", self.automation_api), ("Cloud sign in", self.cloud_sign_in), ("Sync profiles", self.cloud_sync), ("Sign out", self.cloud_sign_out), ("Diagnostics", self.diagnostics), ("Check updates", self.check_updates), ("Launch Firefox", self.launch),
+            ("Restore backup", self.restore), ("App PIN", self.app_pin), ("Lock now", self.lock_now), ("Automation API", self.automation_api), ("Cloud sign in", self.cloud_sign_in), ("Sync profiles", self.cloud_sync), ("Sign out", self.cloud_sign_out), ("Diagnostics", self.diagnostics), ("Check updates", self.check_updates), ("Launch Firefox", self.launch),
         )
         for label, command in buttons:
             ttk.Button(actions, text=label, command=command).pack(side="left", padx=(0, 5), pady=3)
@@ -297,6 +300,46 @@ class TricksterWindow:
             self.status.set(f"Restored {profile['name']} as a separate profile.")
         except Exception as exc: messagebox.showerror("Restore backup", str(exc), parent=self.root)
 
+    def _unlock_prompt(self) -> bool:
+        for attempt in range(3):
+            pin = simpledialog.askstring("Trickster 3 locked", "Enter your app PIN:", show="*", parent=self.root)
+            if pin is None:
+                return False
+            if verify_app_pin(pin):
+                return True
+            messagebox.showerror("Incorrect PIN", f"That PIN is incorrect. {2 - attempt} attempt(s) remaining.", parent=self.root)
+        return False
+
+    def app_pin(self) -> None:
+        if has_app_pin():
+            current = simpledialog.askstring("Disable app PIN", "Enter your current PIN:", show="*", parent=self.root)
+            if current is None: return
+            if not verify_app_pin(current):
+                messagebox.showerror("App PIN", "Incorrect current PIN.", parent=self.root); return
+            if messagebox.askyesno("Disable app PIN", "Remove the desktop app lock?", parent=self.root):
+                remove_app_pin()
+                self.status.set("Desktop app PIN disabled.")
+            return
+        first = simpledialog.askstring("Set app PIN", "Choose a PIN (at least 6 characters):", show="*", parent=self.root)
+        if first is None: return
+        second = simpledialog.askstring("Confirm app PIN", "Enter the PIN again:", show="*", parent=self.root)
+        if second != first:
+            messagebox.showerror("App PIN", "The PINs did not match.", parent=self.root); return
+        try:
+            set_app_pin(first)
+            self.status.set("Desktop app PIN enabled. It will be required next time you open Trickster 3.")
+        except Exception as exc:
+            messagebox.showerror("App PIN", str(exc), parent=self.root)
+
+    def lock_now(self) -> None:
+        if not has_app_pin():
+            messagebox.showinfo("App PIN", "Set an app PIN first.", parent=self.root); return
+        self.root.withdraw()
+        if self._unlock_prompt():
+            self.root.deiconify()
+        else:
+            self.root.destroy()
+
     def automation_api(self) -> None:
         if self.api_server is not None:
             self.api_server.shutdown()
@@ -435,7 +478,13 @@ class TricksterWindow:
 
 def main() -> None:
     root = tk.Tk()
-    TricksterWindow(root)
+    root.withdraw()
+    try:
+        TricksterWindow(root)
+    except SystemExit:
+        root.destroy()
+        return
+    root.deiconify()
     root.mainloop()
 
 
