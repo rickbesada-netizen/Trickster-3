@@ -252,6 +252,65 @@ class TricksterWindow:
             self.status.set(f"Restored {profile['name']} as a separate profile.")
         except Exception as exc: messagebox.showerror("Restore backup", str(exc), parent=self.root)
 
+    def _check_updates_quietly(self) -> None:
+        update = available_update()
+        if update:
+            self.root.after(0, lambda: self._offer_update(update))
+
+    def check_updates(self) -> None:
+        self.status.set("Checking for updates…")
+        def run():
+            update = available_update()
+            if update:
+                self.root.after(0, lambda: self._offer_update(update))
+            else:
+                self.root.after(0, lambda: self.status.set("You're using the latest published desktop build."))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _offer_update(self, update: dict) -> None:
+        if not messagebox.askyesno("Trickster 3 update available",
+            f"Build {update['build']} is available. Download and open the installer now?", parent=self.root):
+            return
+        self.status.set("Downloading the Trickster 3 update…")
+        def run():
+            try:
+                path = download_and_open(update)
+                self.root.after(0, lambda: self.status.set(f"Installer downloaded: {path}"))
+            except Exception as exc:
+                self.root.after(0, lambda: messagebox.showerror("Update failed", str(exc), parent=self.root))
+        threading.Thread(target=run, daemon=True).start()
+
+    def diagnostics(self) -> None:
+        profile = self._profile()
+        if not profile: return
+        self.status.set("Opening Firefox and checking its actual fingerprint…")
+        def run():
+            try:
+                report = collect_diagnostics(profile)
+                lines = [f"Profile: {report['profile']}", "", "ACTUAL FIREFOX VALUES"]
+                for key, value in report["actual"].items():
+                    lines.append(f"{key}: {value}")
+                lines.extend(["", "CONFIGURATION CHECKS"])
+                for check in report["checks"]:
+                    lines.append(f"{check['property']}: {check['status']} | expected={check['expected']} | actual={check['actual']}")
+                output = "\\n".join(lines)
+                self.root.after(0, lambda: self._show_report(output))
+            except Exception as exc:
+                self.root.after(0, lambda: messagebox.showerror("Fingerprint diagnostics", str(exc), parent=self.root))
+            finally:
+                self.root.after(0, lambda: self.status.set("Diagnostics finished."))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _show_report(self, report: str) -> None:
+        window = tk.Toplevel(self.root)
+        window.title("Trickster 3 · Live fingerprint diagnostics")
+        window.geometry("820x620")
+        text = tk.Text(window, wrap="word", font=("Consolas", 10))
+        text.pack(fill="both", expand=True, padx=10, pady=10)
+        text.insert("1.0", report)
+        text.configure(state="disabled")
+
     def launch(self) -> None:
         profile = self._profile()
         if not profile: return
