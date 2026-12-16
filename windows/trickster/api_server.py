@@ -14,6 +14,45 @@ from .profiles import create_profile, delete_profile, duplicate_profile, list_pr
 
 SERVICE = "Trickster3.Automation"
 ACCOUNT = "loopback-api-token"
+_TASKS: dict[str, dict] = {}
+_TASK_LOCK = threading.Lock()
+
+
+def _enqueue(action: str, data: dict) -> dict:
+    task_id = secrets.token_hex(8)
+    task = {"id": task_id, "action": action, "status": "queued", "result": None, "error": None}
+    with _TASK_LOCK:
+        _TASKS[task_id] = task
+
+    def run():
+        with _TASK_LOCK:
+            task["status"] = "running"
+        try:
+            if action == "create_profile":
+                profile = create_profile(str(data.get("name", "")))
+                result = {"id": profile["id"], "name": profile["name"]}
+            elif action == "duplicate_profile":
+                profile = duplicate_profile(str(data["profile_id"]), data.get("name"))
+                result = {"id": profile["id"], "name": profile["name"]}
+            elif action == "delete_profile":
+                delete_profile(str(data["profile_id"]))
+                result = {"deleted": data["profile_id"]}
+            elif action == "launch_profile":
+                profile = load_profile(str(data["profile_id"]))
+                process = open_firefox(profile)
+                result = {"pid": process.pid, "profile_id": profile["id"]}
+            else:
+                raise ValueError("Unsupported task action.")
+            with _TASK_LOCK:
+                task["result"] = result
+                task["status"] = "succeeded"
+        except Exception as exc:
+            with _TASK_LOCK:
+                task["error"] = str(exc)
+                task["status"] = "failed"
+
+    threading.Thread(target=run, name=f"TricksterTask-{task_id}", daemon=True).start()
+    return task
 
 
 def _token() -> str:
@@ -63,6 +102,16 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
             if path == "profiles":
                 self.send_json(200, [{"id": p["id"], "name": p["name"], "group": p.get("group", "General"),
                     "engine": "gecko", "proxy_configured": bool(p.get("settings", {}).get("proxy"))} for p in list_profiles()]); return
+            if path == "tasks":
+                with _TASK_LOCK:
+                    self.send_json(200, list(_TASKS.values()))
+                return
+            if path.startswith("tasks/"):
+                task_id = path.split("/", 1)[1]
+                with _TASK_LOCK:
+                    task = _TASKS.get(task_id)
+                    self.send_json(200 if task else 404, task or {"error": "Task not found"})
+                return
             if path.startswith("profiles/"):
                 profile_id = unquote(path.split("/", 1)[1])
                 try:
@@ -85,6 +134,12 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                 if path == "profiles":
                     p = create_profile(str(data.get("name", "")))
                     self.send_json(201, {"id": p["id"], "name": p["name"]}); return
+                if path == "tasks":
+                    action = str(data.get("action", ""))
+                    if action not in {"create_profile", "duplicate_profile", "delete_profile", "launch_profile"}:
+                        self.send_json(400, {"error": "Unsupported task action"}); return
+                    task = _enqueue(action, data)
+                    self.send_json(202, task); return
                 if path.startswith("profiles/"):
                     parts = path.split("/")
                     profile_id = unquote(parts[1])
