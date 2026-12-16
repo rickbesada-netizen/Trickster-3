@@ -249,7 +249,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun actions(p: Profile) {
-        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Duplicate", "Delete")) { _, i ->
+        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate", "Delete")) { _, i ->
             when (i) {
                 0 -> openFirst(p)
                 1 -> open(p.id, null, true)
@@ -258,13 +258,32 @@ class MainActivity : AppCompatActivity() {
                 4 -> ask("Start page", "https://", p.startUrl) { v ->
                     profiles.edit(p.id) { it.put("start_url", if (v.isEmpty() || v.startsWith("http://") || v.startsWith("https://")) v else "https://$v") } }
                 5 -> proxyDialog(p)
-                6 -> attempt { profiles.duplicate(p.id); toast("Copied the settings. The copy is signed out.") }
-                7 -> AlertDialog.Builder(this).setTitle("Delete ${p.name}?")
+                6 -> fingerprintDialog(p)
+                7 -> attempt { profiles.duplicate(p.id); toast("Copied the settings. The copy is signed out.") }
+                8 -> AlertDialog.Builder(this).setTitle("Delete ${p.name}?")
                     .setMessage("This permanently deletes its logins, saved passwords, bookmarks and website data from this phone." +
                         if (p.cloudId != null) " It stays in your Trickster account and in Trickster 2." else "")
                     .setPositiveButton("Delete") { _, _ -> whenClosed { attempt { profiles.delete(p.id); CloudSync.take(this, p.id); if (p.cloudId != null) sync.forget(p.id) } } }.setNegativeButton("Cancel", null).show()
             }
         }.setNegativeButton("Close", null).show()
+    }
+
+    private fun fingerprintDialog(p: Profile) {
+        val devices = FingerprintCatalogue.androidDevices(this)
+        val labels = devices.map { (kind, device) -> "${device.optString("label")}  •  ${kind}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Choose an Android device fingerprint")
+            .setItems(labels) { _, index ->
+                val (kind, device) = devices[index]
+                val locales = FingerprintCatalogue.locales(this)
+                val localeLabels = locales.map { it.optString("label") }.toTypedArray()
+                AlertDialog.Builder(this).setTitle("Choose locale, timezone and location")
+                    .setItems(localeLabels) { _, localeIndex ->
+                        attempt {
+                            FingerprintCatalogue.apply(this, profiles, p.id, kind, device.optString("label"), localeLabels[localeIndex])
+                            toast("Saved ${device.optString("label")} fingerprint to ${p.name}. GeckoView's engine-level support is shown separately.")
+                        }
+                    }.show()
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun create() = ask("New profile", "Name", "") { profiles.create(it) }
