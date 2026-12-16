@@ -62,7 +62,8 @@ class TricksterWindow:
         for profile in list_profiles():
             proxy = profile.get("settings", {}).get("proxy") or {}
             proxy_text = f"{proxy.get('type', 'proxy')}://{proxy.get('host', '')}:{proxy.get('port', '')}" if proxy else "Direct"
-            fingerprint = profile.get("fingerprint", {})
+            platform_config = profile.get("platform_fingerprints", {}).get("windows", {})
+            fingerprint = platform_config.get("fingerprint") or profile.get("fingerprint", {})
             device = fingerprint.get("device_model") or "Default Gecko"
             self.tree.insert("", "end", iid=profile["id"], values=(
                 profile.get("group", "General"), "Firefox / Gecko", proxy_text, device
