@@ -1,9 +1,13 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from trickster.profiles import create_profile, load_profile, list_profiles
+from trickster.profiles import (
+    create_profile, delete_profile, duplicate_profile, export_profile,
+    import_profile, load_profile, list_profiles,
+)
 
 
 class ProfileStorageTests(unittest.TestCase):
@@ -22,6 +26,7 @@ class ProfileStorageTests(unittest.TestCase):
         loaded = load_profile("test_profile")
         self.assertEqual(created["id"], loaded["id"])
         self.assertEqual(loaded["engine"], "gecko")
+        self.assertEqual(loaded["schema_version"], 2)
         self.assertTrue((self.root / "test_profile" / "profile.json").is_file())
 
     def test_profile_ids_are_validated(self):
@@ -32,6 +37,34 @@ class ProfileStorageTests(unittest.TestCase):
         create_profile("Zulu", "zulu")
         create_profile("Alpha", "alpha")
         self.assertEqual([p["name"] for p in list_profiles()], ["Alpha", "Zulu"])
+
+    def test_duplicate_gets_new_id_and_separate_storage(self):
+        original = create_profile("Original", "original")
+        copy = duplicate_profile("original")
+        self.assertNotEqual(original["id"], copy["id"])
+        self.assertEqual(copy["name"], "Original copy")
+        self.assertEqual(copy["settings"], original["settings"])
+        self.assertFalse((self.root / copy["id"] / "firefox-data").exists())
+
+    def test_export_and_import_create_new_identity(self):
+        original = create_profile("Export me", "export_me")
+        target = Path(self.temp.name) / "profile.json"
+        export_profile("export_me", target)
+        imported = import_profile(target, "Imported")
+        self.assertNotEqual(imported["id"], original["id"])
+        self.assertEqual(imported["name"], "Imported")
+        self.assertEqual(imported["engine"], "gecko")
+
+    def test_delete_removes_profile_data(self):
+        create_profile("Delete me", "delete_me")
+        delete_profile("delete_me")
+        self.assertFalse((self.root / "delete_me").exists())
+
+    def test_import_rejects_unsupported_schema(self):
+        target = Path(self.temp.name) / "bad.json"
+        target.write_text(json.dumps({"schema_version": 1, "id": "bad", "name": "Bad", "engine": "gecko"}))
+        with self.assertRaises(ValueError):
+            import_profile(target)
 
 
 if __name__ == "__main__":
