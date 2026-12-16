@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import os
 from pathlib import Path
 from unittest.mock import patch, Mock
 
@@ -21,8 +22,9 @@ class NativeFirefoxLaunchTests(unittest.TestCase):
         profile = create_profile("Native launch", "native_launch")
         profile["start_url"] = "https://example.com"
         profile["settings"]["private_browsing"] = True
+        platform_name = "windows" if os.name == "nt" else "macos"
         profile["platform_fingerprints"] = {
-            "windows": {
+            platform_name: {
                 "settings": {
                     "locale": "en-AU",
                     "accept_languages": "en-AU,en",
