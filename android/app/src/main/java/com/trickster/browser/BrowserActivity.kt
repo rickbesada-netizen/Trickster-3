@@ -346,7 +346,7 @@ class BrowserActivity : AppCompatActivity() {
                     5 -> clearSiteData()
                     6 -> { newTab(startUrl, isPrivate = true); toast("Private: no history, and its logins go when all private tabs are closed.") }
                     7 -> privacyDialog()
-                    8 -> askPassword("Back up bookmarks and tab sets", "Choose a password. Without it, the backup can't be opened. Website logins and saved passwords are not included.", true) {
+                    8 -> askPassword("Back up bookmarks, history and tab sets", "Choose a password. Without it, the backup can't be opened. Website logins and saved passwords are not included.", true) {
                         backupPassword = it; saveFile.launch("Trickster ${profile.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}.trkbackup") }
                     9 -> openFile.launch(arrayOf("*/*"))
                     10 -> routeDialog()
