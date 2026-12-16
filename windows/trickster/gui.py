@@ -8,6 +8,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .backups import create_backup, restore_backup
 from .cloud_sync import CloudSync
+from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .fingerprints import apply_device_preset, available_locales, available_presets
 from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox
@@ -198,20 +199,29 @@ class TricksterWindow:
         dialog = tk.Toplevel(self.root); dialog.title(f"Proxy · {profile['name']}"); dialog.transient(self.root); dialog.grab_set()
         frame = ttk.Frame(dialog, padding=18); frame.pack(fill="both", expand=True)
         fields = {}
-        for row, (key, label) in enumerate((("type", "Type (http / socks5)"), ("host", "Host"), ("port", "Port"), ("username", "Username"), ("password_ref", "Password reference (store password in OS vault separately)"))):
+        current_password = get_proxy_password(profile["id"]) or ""
+        for row, (key, label) in enumerate((("type", "Type (http / socks5)"), ("host", "Host"), ("port", "Port"), ("username", "Username"), ("password", "Password (stored in OS credential vault)"))):
             ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=4)
-            entry = ttk.Entry(frame, width=42, show="*" if key == "password_ref" else "")
-            entry.insert(0, str(current.get(key, "")))
+            entry = ttk.Entry(frame, width=42, show="*" if key == "password" else "")
+            entry.insert(0, current_password if key == "password" else str(current.get(key, "")))
             entry.grid(row=row, column=1, sticky="ew", pady=4); fields[key] = entry
-        ttk.Label(frame, text="Passwords are not saved in profile JSON. Use an OS credential vault.", wraplength=430).grid(row=6, column=0, columnspan=2, sticky="w", pady=8)
+        ttk.Label(frame, text="Proxy passwords are stored in Windows Credential Manager or macOS Keychain. Authenticated HTTP proxies are supported; SOCKS5 credentials are not.", wraplength=430).grid(row=6, column=0, columnspan=2, sticky="w", pady=8)
         def apply():
             try:
                 kind = fields["type"].get().strip().lower()
                 host = fields["host"].get().strip()
                 port = int(fields["port"].get())
                 if kind not in ("http", "socks5") or not host or not 1 <= port <= 65535: raise ValueError("Enter a valid HTTP/SOCKS5 proxy host and port.")
+                username = fields["username"].get().strip()
+                password = fields["password"].get()
+                if kind == "socks5" and password:
+                    raise ValueError("Authenticated SOCKS5 proxies are not supported by the desktop Firefox adapter. Use HTTP authentication.")
+                if password:
+                    if not username: raise ValueError("Enter the proxy username as well as its password.")
+                    set_proxy_password(profile["id"], password)
+                password_ref = profile["id"] if get_proxy_password(profile["id"]) else None
                 settings = profile.setdefault("settings", {})
-                settings["proxy"] = {"type": kind, "host": host, "port": port, "username": fields["username"].get().strip() or None, "password_ref": fields["password_ref"].get().strip() or None}
+                settings["proxy"] = {"type": kind, "host": host, "port": port, "username": username or None, "password_ref": password_ref}
                 save_profile(profile); dialog.destroy(); self.refresh()
             except Exception as exc: messagebox.showerror("Proxy", str(exc), parent=dialog)
         ttk.Button(frame, text="Save proxy", command=apply).grid(row=7, column=1, sticky="e")
