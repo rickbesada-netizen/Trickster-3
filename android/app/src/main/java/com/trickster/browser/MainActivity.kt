@@ -230,7 +230,11 @@ class MainActivity : AppCompatActivity() {
         list.removeAllViews()
         for (p in shown.take(limit)) {
             val name = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            name.addView(Ui.text(this, p.name, 14f, Ui.TEXT, true)); if (p.client.isNotBlank()) name.addView(Ui.text(this, p.client, 12f, Ui.MUTED))
+            name.addView(Ui.text(this, p.name, 14f, Ui.TEXT, true))
+            val androidFp = p.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")?.optJSONObject("fingerprint")
+            val deviceLabel = androidFp?.optString("device_model", "") ?: ""
+            if (deviceLabel.isNotBlank()) name.addView(Ui.text(this, "Fingerprint: $deviceLabel", 11f, Ui.MUTED))
+            if (p.client.isNotBlank()) name.addView(Ui.text(this, p.client, 12f, Ui.MUTED))
             val proxy = p.json.optJSONObject("settings")?.optJSONObject("proxy")
             val ops = LinearLayout(this)
             ops.addView(Ui.small(this, "Open", true) { openFirst(p) })
