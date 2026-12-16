@@ -85,8 +85,9 @@ class BrowserActivity : AppCompatActivity() {
 
         profile = prof; proxy = Profiles(this).proxy(prof)
         val dir = File(filesDir, "gecko/" + pid.replace(Regex("[^A-Za-z0-9_]"), "_")).apply { mkdirs() }
-        val profileSettings = profile.json.optJSONObject("settings") ?: JSONObject()
-        val fingerprint = profile.json.optJSONObject("fingerprint") ?: JSONObject()
+        val androidFingerprint = profile.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")
+        val profileSettings = androidFingerprint?.optJSONObject("settings") ?: profile.json.optJSONObject("settings") ?: JSONObject()
+        val fingerprint = androidFingerprint?.optJSONObject("fingerprint") ?: profile.json.optJSONObject("fingerprint") ?: JSONObject()
         val locale = profileSettings.optString("locale", "")
         val builder = GeckoRuntimeSettings.Builder()
             .arguments(arrayOf("-profile", dir.absolutePath))
@@ -192,8 +193,10 @@ class BrowserActivity : AppCompatActivity() {
     private inner class Tab(var waitingUrl: String?, val openedByPage: Boolean = false, val isPrivate: Boolean = false) {
         // No user-agent override: this engine is Firefox, and claiming to be Chrome on a Mac makes
         // Google's sign-in refuse it ("browser may not be secure"). It identifies as what it is.
-        private val mobilePreset = profile.json.optJSONObject("settings")?.optJSONObject("screen")
-            ?.optBoolean("mobile", !DesktopSites.on(this@BrowserActivity)) ?: !DesktopSites.on(this@BrowserActivity)
+        private val mobilePreset = (profile.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")
+            ?.optJSONObject("settings") ?: profile.json.optJSONObject("settings"))
+            ?.optJSONObject("screen")?.optBoolean("mobile", !DesktopSites.on(this@BrowserActivity))
+            ?: !DesktopSites.on(this@BrowserActivity)
         private val desktopMode = DesktopSites.on(this@BrowserActivity) || !mobilePreset
         val session = GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(isPrivate)
             .useTrackingProtection(isPrivate || browserLibrary.blockTrackers)
