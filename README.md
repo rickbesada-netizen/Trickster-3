@@ -5,7 +5,7 @@ A cross-platform multi-profile browser built around the **Firefox/Gecko engine f
 ## Engine strategy
 
 - **Windows:** launch Mozilla Firefox (Gecko) with a dedicated Firefox profile for each Trickster profile. Automation is through Selenium WebDriver and geckodriver.
-- **Android:** embed Mozilla GeckoView. Each Trickster profile receives its own GeckoView runtime/profile storage.
+- **Android:** embed Mozilla GeckoView. The app has a persistent profile catalogue (create, duplicate, delete); separate GeckoView runtime/storage per profile is still being implemented.
 - **Shared layer:** one versioned profile format for identity settings, proxy configuration, profile metadata and portable preferences.
 
 Using Gecko on both platforms aligns the browser engine family. It does **not** make the resulting fingerprints identical: Windows and Android still differ in operating-system APIs, graphics, fonts, hardware, browser integration and available preferences.
@@ -19,14 +19,16 @@ Using Gecko on both platforms aligns the browser engine family. It does **not** 
 
 ## Current status
 
-Initial repository foundation. The Windows launcher and Android app are being built in stages; release builds will only be described as available after CI has successfully produced them.
+- Windows: persistent Firefox profile directories, basic profile CRUD, a Tkinter desktop manager and a Firefox launcher.
+- Android: GeckoView browser shell and persistent profile catalogue UI. Profile-specific Gecko runtime/storage isolation is not complete yet.
+- Automated Windows tests and Android debug APK builds run through GitHub Actions. No production installer or signed release is available yet.
 
-## Windows quick start (once implemented)
+## Windows quick start
 
 1. Install 64-bit Mozilla Firefox.
 2. Install Python 3.11 or newer.
 3. From `windows/`, run `python -m pip install -r requirements.txt`.
-4. Run `python -m trickster --help`.
+4. Run `python -m trickster gui` to open the desktop manager, or `python -m trickster --help` for commands.
 
 ## Development principles
 
