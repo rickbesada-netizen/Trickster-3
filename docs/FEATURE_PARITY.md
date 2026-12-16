@@ -66,7 +66,8 @@ Trickster 3 combines the user's existing Profile Browser and Trickster 2 feature
 - CI for Windows tests and Android debug APK.
 
 ### Stage 1 — Profile Browser parity
-- Full profile CRUD, grouping, duplication and switching on both platforms.
+- Windows desktop profile CRUD, rename/group/duplicate/delete and Firefox launching.
+- Android GeckoView multi-profile CRUD, profile switching, tabs and session-related tools.
 - Persistent per-profile Gecko storage.
 - Tabs, bookmarks, history, saved sessions and downloads.
 - Temporary profiles and safe deletion/reset.
@@ -81,8 +82,9 @@ Trickster 3 combines the user's existing Profile Browser and Trickster 2 feature
 - Diagnostics and profile health/consistency reports.
 
 ### Stage 3 — Data portability and sync
-- Encrypted export/import and backups.
-- Cloud profile metadata/config sync.
+- Windows: JSON config import/export plus password-encrypted full-folder backups including Firefox profile data.
+- Android: password-encrypted full-profile archives including Gecko profile files, bookmarks, history, tab sets, saved logins and proxy credentials; restore creates a new local profile and re-encrypts secrets with the receiving device's Android Keystore.
+- Android cloud profile metadata/config sync is present; conflict-aware cross-platform sync and safe session transfer still need verification.
 - Session transfer using supported browser export mechanisms; never copy a live profile database between OSes.
 - Conflict detection and restore points.
 
