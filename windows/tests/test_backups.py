@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 from trickster.backups import create_backup, restore_backup
 from trickster.profiles import create_profile, save_profile
@@ -30,6 +30,23 @@ class EncryptedBackupTests(unittest.TestCase):
         self.assertEqual(restored["name"], "Backup source")
         restored_data = self.root / restored["id"] / "firefox-data" / "test-data.txt"
         self.assertEqual(restored_data.read_text(), "private browser data")
+
+    def test_proxy_password_is_encrypted_and_restored_to_vault(self):
+        profile = create_profile("Proxy profile", "proxy_profile")
+        profile["settings"]["proxy"] = {
+            "type": "http", "host": "proxy.example", "port": 8080,
+            "username": "proxy-user", "password_ref": "proxy_profile",
+        }
+        save_profile(profile)
+        destination = Path(self.temp.name) / "proxy.t3backup"
+        with patch("trickster.backups.get_proxy_password", return_value="secret-proxy-password"):
+            create_backup("proxy_profile", destination, "correct-horse-battery")
+        self.assertNotIn(b"secret-proxy-password", destination.read_bytes())
+        vault = Mock()
+        with patch("trickster.backups.set_proxy_password", vault):
+            restored = restore_backup(destination, "correct-horse-battery")
+        vault.assert_called_once_with(restored["id"], "secret-proxy-password")
+        self.assertEqual(restored["settings"]["proxy"]["password_ref"], restored["id"])
 
     def test_backup_refuses_to_copy_a_live_firefox_profile(self):
         create_profile("Live profile", "live_profile")
