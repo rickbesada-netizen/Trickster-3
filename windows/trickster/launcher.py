@@ -115,6 +115,8 @@ def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = N
     screen = settings.get("screen", {})
     width = int(screen.get("width", 1280))
     height = int(screen.get("height", 800))
+    options.set_preference("browser.startup.windowWidth", width)
+    options.set_preference("browser.startup.windowHeight", height)
     if firefox_binary:
         options.binary_location = str(Path(firefox_binary))
     return options, settings, width, height, data_dir
