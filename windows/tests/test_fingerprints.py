@@ -34,6 +34,8 @@ class FingerprintCatalogueTests(unittest.TestCase):
         self.assertEqual(profile["fingerprint"]["device_platform"], "android")
         self.assertIsNone(profile["settings"]["user_agent"])
         self.assertEqual(profile["fingerprint"]["canvas_mode"], "native")
+        self.assertEqual(profile["platform_fingerprints"]["android"]["settings"]["device_model"], "Samsung Galaxy S24 Ultra")
+        self.assertEqual(profile["platform_fingerprints"]["android"]["fingerprint"]["device_model"], "Samsung Galaxy S24 Ultra")
 
     def test_ios_is_rejected_for_gecko(self):
         profile = create_profile("iOS test", "ios_test")
