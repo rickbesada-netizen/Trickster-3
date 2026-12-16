@@ -105,6 +105,11 @@ class Profiles(private val context: Context) {
     fun rename(id: String, name: String) = clean(name).let { n -> edit(id) { it.put("name", n) } }
 
     /** Only call when the profile is closed. */
+    fun cleanupTemporary() {
+        list().filter { it.json.optJSONObject("settings")?.optBoolean("temporary", false) == true }
+            .forEach { delete(it.id) }
+    }
+
     fun delete(id: String) {
         require(ID.matches(id))
         File(root, id).deleteRecursively()
