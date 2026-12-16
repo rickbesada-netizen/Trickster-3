@@ -35,6 +35,38 @@ class MainActivity : AppCompatActivity() {
     private var limit = PAGE
     private lateinit var sync: CloudSync
     private var syncing = false
+    private var pendingConfigProfile: String? = null
+    private val configSave = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val id = pendingConfigProfile
+        pendingConfigProfile = null
+        if (uri == null || id == null) return@registerForActivityResult
+        Thread {
+            val result = try {
+                val config = profiles.exportConfig(id)
+                (contentResolver.openOutputStream(uri, "wt") ?: error("Couldn't open the export destination.")).use {
+                    it.write(config.toString(2).toByteArray(Charsets.UTF_8))
+                }
+                "Portable profile configuration exported. Browser cookies and saved passwords are not included."
+            } catch (e: Exception) { "Export failed: ${e.message}" }
+            runOnUiThread { status.text = result; toast(result) }
+        }.start()
+    }
+    private val configOpen = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Thread {
+            val result = try {
+                val bytes = (contentResolver.openInputStream(uri) ?: error("Couldn't read that profile configuration.")).use { it.readBytes() }
+                require(bytes.size <= 2 * 1024 * 1024) { "Profile configuration file is too large." }
+                val source = JSONObject(String(bytes, Charsets.UTF_8))
+                val originalId = source.optString("id")
+                val restored = profiles.restoreJson(source, preserveId = true)
+                val identity = if (restored.id == originalId) "Original profile ID preserved." else "A new profile ID was assigned because the original ID is already used."
+                "Imported ${restored.name}. $identity"
+            } catch (e: Exception) { "Import failed: ${e.message}" }
+            runOnUiThread { status.text = result; toast(result); reload() }
+        }.start()
+    }
+
     private var pendingBackupProfile: String? = null
     private var pendingBackupPassword: String? = null
     private val fullBackupSave = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
