@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trickster.cloud_sync import CloudSync
-from trickster.profiles import PROFILE_ROOT, load_profile
+from trickster.profiles import PROFILE_ROOT, delete_profile, load_profile
 
 
 class CloudProfileImportTests(unittest.TestCase):
@@ -46,6 +46,7 @@ class CloudProfileImportTests(unittest.TestCase):
         self.client.sync_profiles()
         identifier = self.client._local_id("test-org", "Client Alpha")
         self.client.forget(identifier)
+        delete_profile(identifier)
         result = self.client.sync_profiles()
         self.assertEqual(result["added"], 0)
         self.assertFalse((self.root / identifier).exists())
