@@ -32,6 +32,9 @@ def create_backup(profile_id: str, destination: str | Path, password: str) -> Pa
     """Create a password-encrypted archive of the profile configuration and local Firefox data."""
     load_profile(profile_id)
     folder = profile_path(profile_id)
+    firefox_data = folder / "firefox-data"
+    if any((firefox_data / name).exists() for name in ("parent.lock", ".parentlock", "lock")):
+        raise RuntimeError("Close this Firefox profile before creating a full backup. Live browser databases must not be copied.")
     memory = io.BytesIO()
     with zipfile.ZipFile(memory, "w", zipfile.ZIP_DEFLATED) as archive:
         for item in folder.rglob("*"):
