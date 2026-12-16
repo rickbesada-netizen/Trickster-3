@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import org.json.JSONObject
 import org.mozilla.geckoview.Autocomplete
 import java.io.File
+import java.security.SecureRandom
 import java.time.Instant
 import java.util.UUID
 
@@ -75,7 +76,14 @@ class Profiles(private val context: Context) {
         val now = Instant.now().toString()
         val o = JSONObject(from.json.toString()).put("id", newId()).put("name", (from.name + " copy").take(120))
             .put("created_at", now).put("updated_at", now)
-        o.remove("last_opened"); o.remove("number"); o.remove("cloud_id"); o.remove("logins_offered"); write(o)
+        o.remove("last_opened"); o.remove("number"); o.remove("cloud_id"); o.remove("logins_offered")
+        val random = SecureRandom()
+        refreshFingerprintSeeds(o.optJSONObject("fingerprint"), random)
+        val platformFingerprints = o.optJSONObject("platform_fingerprints")
+        arrayOf("windows", "macos", "android", "ios").forEach { platform ->
+            refreshFingerprintSeeds(platformFingerprints?.optJSONObject(platform)?.optJSONObject("fingerprint"), random)
+        }
+        write(o)
         return Profile(o).also { setProxy(it.id, proxy) }
     }
 
@@ -115,6 +123,13 @@ class Profiles(private val context: Context) {
                 .put("port", proxy.port).put("username", proxy.username.ifEmpty { null } ?: JSONObject.NULL)
                 .put("password_ref", if (proxy.password.isEmpty()) JSONObject.NULL else "android-keystore"))
         }
+    }
+
+    private fun refreshFingerprintSeeds(fingerprint: JSONObject?, random: SecureRandom) {
+        if (fingerprint == null || !fingerprint.has("canvas_seed")) return
+        val seed = random.nextInt(Int.MAX_VALUE - 1) + 1
+        fingerprint.put("canvas_seed", seed)
+            .put("audio_seed", (seed.toLong() * 1103515245L + 12345L).rem(2_000_000_000L).toInt())
     }
 
     private fun write(o: JSONObject) {
