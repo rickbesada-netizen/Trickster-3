@@ -58,12 +58,37 @@ class Profiles(private val context: Context) {
 
     fun create(name: String): Profile = createWithId(newId(), name)
 
-    fun restoreJson(source: JSONObject): Profile {
-        val o = JSONObject(source.toString())
-        o.put("id", newId()).put("created_at", Instant.now().toString()).put("updated_at", Instant.now().toString())
+    fun exportConfig(id: String): JSONObject {
+        val source = find(id) ?: error("Profile not found.")
+        val o = JSONObject(source.json.toString())
+        require(o.optJSONObject("settings")?.optBoolean("temporary", false) != true) {
+            "Temporary private profiles cannot be exported."
+        }
+        arrayOf("cloud_id", "number", "last_opened", "logins_offered", "cloud_stamp").forEach { o.remove(it) }
         o.put("sync", JSONObject().put("enabled", false).put("revision", 0).put("last_synced_at", JSONObject.NULL))
-        arrayOf("cloud_id", "number", "last_opened", "logins_offered").forEach { o.remove(it) }
-        require(o.optInt("schema_version") == 2 && o.optString("engine") == "gecko") { "This backup uses an unsupported profile format." }
+        o.optJSONObject("settings")?.optJSONObject("proxy")?.remove("password_ref")
+        val platforms = o.optJSONObject("platform_fingerprints")
+        arrayOf("windows", "macos", "android", "ios").forEach { platform ->
+            platforms?.optJSONObject(platform)?.optJSONObject("settings")?.optJSONObject("proxy")?.remove("password_ref")
+        }
+        return o
+    }
+
+    fun restoreJson(source: JSONObject, preserveId: Boolean = false): Profile {
+        val o = JSONObject(source.toString())
+        val requestedId = o.optString("id", "")
+        val validId = requestedId.matches(Regex("[a-zA-Z0-9_-]{1,80}"))
+        val canPreserve = preserveId && validId && !File(root, requestedId).exists()
+        o.put("id", if (canPreserve) requestedId else newId())
+            .put("created_at", Instant.now().toString()).put("updated_at", Instant.now().toString())
+        o.put("sync", JSONObject().put("enabled", false).put("revision", 0).put("last_synced_at", JSONObject.NULL))
+        arrayOf("cloud_id", "number", "last_opened", "logins_offered", "cloud_stamp").forEach { o.remove(it) }
+        o.optJSONObject("settings")?.put("temporary", false)?.optJSONObject("proxy")?.remove("password_ref")
+        val platforms = o.optJSONObject("platform_fingerprints")
+        arrayOf("windows", "macos", "android", "ios").forEach { platform ->
+            platforms?.optJSONObject(platform)?.optJSONObject("settings")?.optJSONObject("proxy")?.remove("password_ref")
+        }
+        require(o.optInt("schema_version") == 2 && o.optString("engine") == "gecko") { "This profile uses an unsupported format." }
         write(o)
         return Profile(o)
     }
