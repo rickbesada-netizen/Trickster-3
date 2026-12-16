@@ -19,7 +19,7 @@ The catalogue carries GPU vendor/renderer strings, font lists, device models, vi
 
 Each Trickster 3 profile can hold separate configurations under platform_fingerprints.windows, platform_fingerprints.android, platform_fingerprints.macos and platform_fingerprints.ios. This avoids one platform's device preset overwriting another platform's identity when the same profile is synced.
 
-The Windows editor selects a Windows GPU/device class and locale. The Android editor selects an Android phone/tablet and locale. Each application reads its own platform-specific record.
+The Windows editor selects a Windows GPU/device class and locale. The Android editor selects an Android phone/tablet and locale. Each application reads its own platform-specific record. Duplicating a profile keeps its selected device family but creates fresh per-profile canvas/audio seeds for each platform record.
 
 ## What is deliberately not copied verbatim
 
