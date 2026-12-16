@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from typing import Any
+import os
 
 from .launcher import launch_firefox
+from .profiles import profile_path
 
 
 PROBE = r"""
@@ -48,10 +50,14 @@ return (() => {
 
 def collect_diagnostics(profile: dict[str, Any]) -> dict[str, Any]:
     """Open the actual configured Firefox profile, inspect its runtime and compare supported values."""
+    data_dir = profile_path(str(profile["id"])) / "firefox-data"
+    if any((data_dir / name).exists() for name in ("parent.lock", ".parentlock", "lock")):
+        raise RuntimeError("Close this profile's Firefox window before running diagnostics.")
     driver = launch_firefox(profile)
     try:
         actual = driver.execute_script(PROBE)
-        platform_config = profile.get("platform_fingerprints", {}).get("windows", {})
+        platform_name = "windows" if os.name == "nt" else "macos"
+        platform_config = profile.get("platform_fingerprints", {}).get(platform_name, {})
         settings = {**profile.get("settings", {}), **platform_config.get("settings", {})}
         fingerprint = platform_config.get("fingerprint") or profile.get("fingerprint", {})
         checks: list[dict[str, Any]] = []
