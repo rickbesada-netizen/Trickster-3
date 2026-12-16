@@ -4,12 +4,24 @@ import json
 import re
 import secrets
 import shutil
+import os
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-PROFILE_ROOT = Path.home() / "AppData" / "Local" / "Trickster3" / "Profiles"
+def _profile_root() -> Path:
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share")))
+    return base / "Trickster3" / "Profiles"
+
+
+PROFILE_ROOT = _profile_root()
 PROFILE_ID = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 
 
