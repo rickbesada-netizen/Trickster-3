@@ -553,11 +553,30 @@ class BrowserActivity : AppCompatActivity() {
     private fun browserInfo() {
         session.userAgent.accept { ua ->
             val d = resources.displayMetrics
-            AlertDialog.Builder(this).setTitle("What websites can see").setMessage(
-                "Browser: $ua\n\nScreen: ${d.widthPixels} × ${d.heightPixels}, density ${d.density}\n" +
-                "Language: ${java.util.Locale.getDefault().toLanguageTag()}\n" +
-                "Time zone: ${java.util.TimeZone.getDefault().id}\n\n" +
-                (if (DesktopSites.on(this)) "Desktop sites is on, so websites are asked for their computer version. The rest are this phone's real details." else "These are this phone's real details.")
+            val androidConfig = profile.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")
+            val settings = androidConfig?.optJSONObject("settings") ?: profile.json.optJSONObject("settings") ?: JSONObject()
+            val fingerprint = androidConfig?.optJSONObject("fingerprint") ?: profile.json.optJSONObject("fingerprint") ?: JSONObject()
+            val configuredDevice = fingerprint.optString("device_model", "Native device")
+            val expectedLocale = settings.optString("locale", "Not configured")
+            val expectedTimezone = settings.optString("timezone_id", "Not configured")
+            val expectedScreen = settings.optJSONObject("screen")
+            val screenNote = if (expectedScreen == null) "No custom viewport selected" else
+                "Selected viewport: ${expectedScreen.optInt("width")} × ${expectedScreen.optInt("height")} (device display remains ${d.widthPixels} × ${d.heightPixels})"
+            val webgl = fingerprint.optString("webgl_vendor", "").let { vendor ->
+                if (vendor.isBlank()) "Native WebGL" else "$vendor / ${fingerprint.optString("webgl_renderer")}"
+            }
+            val actualLocale = java.util.Locale.getDefault().toLanguageTag()
+            val actualTimezone = java.util.TimeZone.getDefault().id
+            AlertDialog.Builder(this).setTitle("Fingerprint diagnostics").setMessage(
+                "GECKOVIEW RUNTIME\nBrowser: $ua\n\n" +
+                "ACTUAL DEVICE VALUES\nScreen: ${d.widthPixels} × ${d.heightPixels}, density ${d.density}\n" +
+                "Language: $actualLocale\nTime zone: $actualTimezone\n\n" +
+                "PROFILE CONFIGURATION\nSelected device: $configuredDevice\n$screenNote\n" +
+                "Configured locale: $expectedLocale ${if (expectedLocale == actualLocale) "✓" else "(not necessarily applied)"}\n" +
+                "Configured timezone: $expectedTimezone ${if (expectedTimezone == actualTimezone) "✓" else "(not overridden)"}\n" +
+                "WebGL preset: $webgl\n" +
+                "Hardware cores/memory, font list and canvas/audio seeds are catalogue metadata; GeckoView does not currently apply these overrides.\n\n" +
+                "The browser reports its real device and Gecko engine. A selected preset is not proof of an identical device fingerprint."
             ).setPositiveButton("Done", null).show()
         }
     }
