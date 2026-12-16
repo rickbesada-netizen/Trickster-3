@@ -571,6 +571,9 @@ class BrowserActivity : AppCompatActivity() {
             val expectedScreen = settings.optJSONObject("screen")
             val screenNote = if (expectedScreen == null) "No custom viewport selected" else
                 "Selected viewport: ${expectedScreen.optInt("width")} × ${expectedScreen.optInt("height")} (device display remains ${d.widthPixels} × ${d.heightPixels})"
+            val expectedCores = settings.optJSONObject("hardware")?.optInt("hardware_concurrency", 0) ?: 0
+            val actualCores = Runtime.getRuntime().availableProcessors()
+            val cpuNote = if (expectedCores > 0) "CPU threads: browser cap $expectedCores; device has $actualCores available" else "CPU threads: $actualCores available"
             val webgl = fingerprint.optString("webgl_vendor", "").let { vendor ->
                 if (vendor.isBlank()) "Native WebGL" else "$vendor / ${fingerprint.optString("webgl_renderer")}"
             }
@@ -583,6 +586,7 @@ class BrowserActivity : AppCompatActivity() {
                 "PROFILE CONFIGURATION\nSelected device: $configuredDevice\n$screenNote\n" +
                 "Configured locale: $expectedLocale ${if (expectedLocale == actualLocale) "✓" else "(not necessarily applied)"}\n" +
                 "Configured timezone: $expectedTimezone ${if (expectedTimezone == actualTimezone) "✓" else "(not overridden)"}\n" +
+                "$cpuNote\n" +
                 "WebGL preset: $webgl\n" +
                 "Hardware cores/memory, font list and canvas/audio seeds are catalogue metadata; GeckoView does not currently apply these overrides.\n\n" +
                 "The browser reports its real device and Gecko engine. A selected preset is not proof of an identical device fingerprint."
