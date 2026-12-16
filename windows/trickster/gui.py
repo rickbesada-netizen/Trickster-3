@@ -57,7 +57,7 @@ class TricksterWindow:
         buttons = (
             ("New profile", self.create), ("Rename", self.rename),
             ("Group", self.group), ("Duplicate", self.duplicate),
-            ("Delete", self.delete), ("Fingerprint", self.fingerprint),
+            ("Delete", self.delete), ("Private mode", self.private_mode), ("Fingerprint", self.fingerprint),
             ("Proxy", self.proxy), ("Export config", self.export),
             ("Import config", self.import_config), ("Encrypted backup", self.backup),
             ("Restore backup", self.restore), ("Cloud sign in", self.cloud_sign_in), ("Sync profiles", self.cloud_sync), ("Sign out", self.cloud_sign_out), ("Diagnostics", self.diagnostics), ("Check updates", self.check_updates), ("Launch Firefox", self.launch),
@@ -150,6 +150,19 @@ class TricksterWindow:
             self.selected_id = None
             self.refresh()
         except Exception as exc: messagebox.showerror("Delete profile", str(exc), parent=self.root)
+
+    def private_mode(self) -> None:
+        profile = self._profile()
+        if not profile: return
+        settings = profile.setdefault("settings", {})
+        enabled = not bool(settings.get("private_browsing", False))
+        settings["private_browsing"] = enabled
+        try:
+            save_profile(profile)
+            self.refresh()
+            self.status.set("Private browsing enabled for this profile. Reopen Firefox to apply it." if enabled else "Private browsing disabled for this profile. Reopen Firefox to apply it.")
+        except Exception as exc:
+            messagebox.showerror("Private browsing", str(exc), parent=self.root)
 
     def fingerprint(self) -> None:
         profile = self._profile()
