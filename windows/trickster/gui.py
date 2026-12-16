@@ -23,7 +23,7 @@ class TricksterWindow:
 
         body = ttk.Frame(root, padding=(16, 0, 16, 16))
         body.pack(fill="both", expand=True)
-        self.tree = ttk.Treeview(body, columns=("group", "engine", "proxy"), show="headings", selectmode="browse")
+        self.tree = ttk.Treeview(body, columns=("group", "engine", "proxy"), show="tree headings", selectmode="browse")
         self.tree.heading("group", text="Group")
         self.tree.heading("engine", text="Engine")
         self.tree.heading("proxy", text="Proxy")
