@@ -67,8 +67,11 @@ def apply_device_preset(
     if locale is None:
         raise ValueError(f"Unknown locale preset: {locale_label}")
 
-    settings = dict(profile.setdefault("settings", {}))
-    fingerprint = dict(profile.setdefault("fingerprint", {}))
+    base_settings = profile.setdefault("settings", {})
+    base_fingerprint = profile.setdefault("fingerprint", {})
+    existing_platform = profile.get("platform_fingerprints", {}).get(platform, {})
+    settings = {**base_settings, **existing_platform.get("settings", {})}
+    fingerprint = {**base_fingerprint, **existing_platform.get("fingerprint", {})}
     if platform == "android":
         viewport = preset["viewport"]
         settings["screen"] = {
