@@ -33,9 +33,9 @@
       "runtime": "Mozilla GeckoView",
       "status": "foundation",
       "capabilities": {
-        "isolated_profiles": "not_implemented",
-        "proxy_basic": "not_implemented",
-        "proxy_auth": "not_implemented",
+        "isolated_profiles": "implemented_foundation",
+        "proxy_basic": "implemented_foundation",
+        "proxy_auth": "implemented_foundation",
         "user_agent": "not_implemented",
         "locale": "not_implemented",
         "timezone": "not_implemented",
@@ -47,7 +47,7 @@
         "canvas": "diagnostic_only",
         "audio": "diagnostic_only",
         "font_inventory": "diagnostic_only",
-        "webrtc_policy": "not_implemented",
+        "webrtc_policy": "implemented_foundation",
         "extensions": "not_implemented",
         "automation": "not_implemented",
         "profile_catalogue": "implemented_foundation"
