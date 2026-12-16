@@ -1,9 +1,14 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
 }
 
 // The signing key is never stored in this repository. Without it, the release APK is left unsigned.
 val keystorePath: String? = System.getenv("KEYSTORE_FILE")
+
+// The same account service as Trickster 2. This key is the public one that apps are meant to carry.
+val cloud = JsonSlurper().parse(file("../../shared/cloud_config.json")) as Map<*, *>
 
 android {
     namespace = "com.trickster.browser"
@@ -15,6 +20,8 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("BUILD_NUMBER") ?: "1").toInt()
         versionName = "3.0.$versionCode"
+        buildConfigField("String", "SUPABASE_URL", "\"${cloud["supabase_url"]}\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"${cloud["supabase_anon_key"]}\"")
         ndk { abiFilters += "arm64-v8a" }   // 64-bit phones only, which keeps the app smaller
     }
     signingConfigs {

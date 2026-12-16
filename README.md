@@ -20,7 +20,7 @@ Using Gecko on both platforms aligns the browser engine family. It does **not** 
 ## Current status
 
 - Windows: persistent Firefox profile directories, basic profile CRUD, a Tkinter desktop manager and a Firefox launcher.
-- Android: working multi-profile browser. Each profile has its own storage and optional proxy, plus tabs, downloads, saved passwords, app lock, privacy controls, encrypted backup and in-app updates. Reports the real device; no fingerprint changes. Not yet tested across devices.
+- Android: working multi-profile browser. Each profile has its own storage and optional proxy, plus tabs, downloads, saved passwords, app lock, privacy controls, encrypted backup and in-app updates. Signs in to the same account as Trickster 2 and copies profiles from it (read only). Reports the real device; no fingerprint changes. Not yet tested across devices.
 - Automated Windows tests and Android debug APK builds run through GitHub Actions. Signed Android builds are published under the `android` release. There is no Windows installer yet.
 
 ## Windows quick start
