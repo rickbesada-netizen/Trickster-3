@@ -105,7 +105,7 @@ class CloudSync:
         try:
             return self._request(path, token=self._token())
         except CloudSyncError as exc:
-            if "401" not in str(exc):
+            if not str(exc).startswith("Cloud request failed (401)"):
                 raise
         refresh = self._get("refresh")
         if not refresh:
