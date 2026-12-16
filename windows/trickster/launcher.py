@@ -162,6 +162,9 @@ def open_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> 
     (data_dir / "user.js").write_text(user_js, encoding="utf-8")
     binary = firefox_binary or _find_firefox()
     args = [binary, "-no-remote", "-new-instance", "-profile", str(data_dir)]
+    start_url = str(profile.get("start_url") or "")
+    if start_url.startswith(("http://", "https://")):
+        args.append(start_url)
     kwargs: dict[str, Any] = {}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
