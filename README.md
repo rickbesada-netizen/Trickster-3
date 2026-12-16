@@ -19,17 +19,17 @@ Using Gecko on both platforms aligns the browser engine family. It does **not** 
 
 ## Current status
 
-- Windows: persistent Firefox profile directories, CRUD/rename/group/duplicate/delete, profile fingerprint selection, per-profile proxy configuration, live runtime diagnostics, JSON configuration import/export and password-encrypted full-profile backup/restore. A PyInstaller desktop build and Inno Setup installer are now built by CI; the latest installer artifact still needs a successful run.
-- Android: GeckoView multi-profile browser with isolated storage, optional proxy, tabs, downloads, saved passwords, app lock, privacy controls, encrypted full-profile backup/restore (including Gecko data, bookmarks, history, saved logins and proxy credentials) and in-app updates. It includes an Android phone/tablet and locale selector plus a live device/fingerprint diagnostics screen. Gecko applies locale, viewport mode and WebGL preferences where supported. Hardware values, fonts, timezone, geolocation and canvas/audio seeds are not fully overridden.
+- Windows: persistent Firefox profile directories, CRUD/rename/group/duplicate/delete, profile fingerprint selection, per-profile HTTP/SOCKS proxy configuration (HTTP authentication via the OS vault), WebRTC privacy controls, private browsing profiles, live runtime diagnostics, read-only Trickster account profile import, JSON configuration import/export and password-encrypted full-profile backup/restore. A PyInstaller desktop build and Inno Setup installer are now built by CI; the latest installer artifact still needs a successful run.
+- Android: GeckoView multi-profile browser with isolated storage, optional proxy, tabs, private browsing profiles, downloads, saved passwords, app lock, privacy and WebRTC controls, encrypted full-profile backup/restore (including Gecko data, bookmarks, history, saved logins and proxy credentials) and in-app updates. It includes an Android phone/tablet and locale selector plus a live device/fingerprint diagnostics screen. Gecko applies locale, viewport mode and WebGL preferences where supported. Hardware values, fonts, timezone, geolocation and canvas/audio seeds are not fully overridden.
 - Shared profiles store separate Windows, Android, macOS and iOS-reference fingerprint configurations. A native macOS Firefox manager and DMG build have been added to CI; iOS cannot run the Gecko engine. Cross-device runtime verification remains outstanding.
 - Windows installer, macOS DMG and Android APK build pipelines run through GitHub Actions. Windows/macOS packages are unsigned; Android release signing still depends on the repository signing secret. Desktop builds include automatic update checks against the published desktop release.
 
 ## Windows quick start
 
-1. Install 64-bit Mozilla Firefox.
+1. Install 64-bit Mozilla Firefox (Windows or macOS).
 2. Install Python 3.11 or newer.
 3. From `windows/`, run `python -m pip install -r requirements.txt`.
-4. Run `python -m trickster gui` to open the desktop manager, or `python -m trickster --help` for commands.
+4. Run `python -m trickster gui` to open the desktop manager, or `python -m trickster --help` for commands. Normal browsing opens Firefox directly; authenticated HTTP proxy profiles use the managed WebDriver path.
 
 ## Development principles
 
