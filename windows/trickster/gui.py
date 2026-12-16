@@ -286,10 +286,16 @@ class TricksterWindow:
     def import_config(self) -> None:
         path = filedialog.askopenfilename(parent=self.root, filetypes=[("Trickster profile", "*.json")])
         if path:
+            preserve = messagebox.askyesno(
+                "Preserve profile identity?",
+                "Keep the exported profile ID if it is not already used on this device? This lets the same profile configuration be recognised across platforms.",
+                parent=self.root,
+            )
             try:
-                profile = import_profile(path)
+                profile = import_profile(path, preserve_id=preserve)
                 self.selected_id = profile["id"]; self.refresh()
-            except Exception as exc: messagebox.showerror("Import", str(exc), parent=self.root)
+            except Exception as exc:
+                messagebox.showerror("Import", str(exc), parent=self.root)
 
     def backup(self) -> None:
         profile = self._profile()
