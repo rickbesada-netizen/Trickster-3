@@ -51,7 +51,8 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var downloads: Downloads
     private val sitePermissions = SitePermissions(this)
-    private lateinit var profile: Cloud.Profile
+    private lateinit var profile: Profile
+    private var proxy: Proxy? = null
     private var blocked = 0
     private lateinit var routes: SiteRoutes
     private val stayHere = HashSet<String>()
@@ -63,11 +64,7 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var address: EditText
     private var runtime: GeckoRuntime? = null
     private lateinit var statusLine: android.widget.TextView
-    private var port: WebExtension.Port? = null
-    private var cookies: JSONArray? = null
     private var loaded = false
-    private var forcing = false
-    private lateinit var marker: File
     private var startUrl = ""
     private lateinit var fillBar: LinearLayout
     private lateinit var store: PasswordStore
@@ -79,42 +76,34 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Cloud.init(this)
         // Only a fresh launch from the unlocked app skips the lock; a restored screen never does.
         if (savedInstanceState == null && intent.getBooleanExtra(AppLock.EXTRA_UNLOCKED, false)) AppLock.markUnlocked()
-        // Don't let an out-of-date build open a browsing session (belt-and-
-        // suspenders alongside the check in MainActivity).
-        VersionGate.check(this)
-        if (VersionGate.outdated) { VersionGate.blockScreen(this); return }
         val pid = intent.getStringExtra("profile") ?: run { finish(); return }
-        val prof = Cloud.cachedProfiles().firstOrNull { it.id == pid } ?: run { finish(); return }
+        val prof = Profiles(this).find(pid) ?: run { finish(); return }
 
-        profile = prof
+        profile = prof; proxy = Profiles(this).proxy(prof)
         val dir = File(filesDir, "gecko/" + pid.replace(Regex("[^A-Za-z0-9_]"), "_")).apply { mkdirs() }
-        marker = File(dir, ".pc_logins_imported")
-        val lang = prof.config.optString("locale", "")
-
         val builder = GeckoRuntimeSettings.Builder()
             .arguments(arrayOf("-profile", dir.absolutePath))
             .remoteDebuggingEnabled(false)
-        if (lang.isNotBlank()) builder.locales(arrayOf(lang))
 
-        // the profile's proxy, handed to the engine through its start-up settings file
-        if (prof.hasProxy) {
-            val server = prof.proxy.optString("server", "").removePrefix("http://").removePrefix("https://")
-            val host = server.substringBeforeLast(":"); val port = server.substringAfterLast(":").toIntOrNull() ?: 8080
-            proxyUser = prof.proxy.optString("username", ""); proxyPass = prof.proxy.optString("password", "")
-            val cfg = File(dir, "geckoview-config.yaml")
-            cfg.writeText(
-                "prefs:\n" +
-                "  network.proxy.type: 1\n" +
-                "  network.proxy.http: \"$host\"\n  network.proxy.http_port: $port\n" +
-                "  network.proxy.ssl: \"$host\"\n  network.proxy.ssl_port: $port\n" +
-                "  network.proxy.share_proxy_settings: true\n" +
-                // video calls must not go around the proxy
-                "  media.peerconnection.ice.proxy_only_if_behind_proxy: true\n")
-            builder.configFilePath(cfg.absolutePath)
-        }
+        // Network settings are handed to the engine through its start-up file, before it connects to anything.
+        // With a proxy there is no direct fallback: if the proxy is down, pages fail.
+        val p = proxy
+        val prefs = StringBuilder("prefs:\n")
+        if (p != null) {
+            val bad = Proxy.problem(p.type, p.host, p.port, p.username, p.password)
+            if (bad != null) { toast(bad); finish(); return }
+            proxyUser = p.username; proxyPass = p.password
+            prefs.append("  network.proxy.type: 1\n  network.proxy.failover_direct: false\n  network.proxy.allow_bypass: false\n")
+            prefs.append("  media.peerconnection.ice.proxy_only: true\n")   // video calls must not go around the proxy
+            if (p.type == "socks5") prefs.append("  network.proxy.socks: \"${p.host}\"\n  network.proxy.socks_port: ${p.port}\n" +
+                "  network.proxy.socks_version: 5\n  network.proxy.socks_remote_dns: true\n")
+            else prefs.append("  network.proxy.http: \"${p.host}\"\n  network.proxy.http_port: ${p.port}\n" +
+                "  network.proxy.ssl: \"${p.host}\"\n  network.proxy.ssl_port: ${p.port}\n")
+        } else prefs.append("  network.proxy.type: 5\n")
+        val cfg = File(dir, "geckoview-config.yaml"); cfg.writeText(prefs.toString())
+        builder.configFilePath(cfg.absolutePath)
         runtime = GeckoRuntime.create(this, builder.build())
         store = PasswordStore(this, pid)
         browserLibrary = BrowserLibrary(this, pid)
@@ -127,7 +116,8 @@ class BrowserActivity : AppCompatActivity() {
         tab.session.open(runtime!!)
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(8, 36, 8, 8) }
+        Ui.keepClear(root)
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(8, 8, 8, 8) }
         address = Ui.input(this, "Search or type a link").apply {
             imeOptions = EditorInfo.IME_ACTION_GO; textSize = 14f
             setOnEditorActionListener { _, _, _ -> go(text.toString()); true }
@@ -142,14 +132,14 @@ class BrowserActivity : AppCompatActivity() {
         bar.addView(Ui.button(this, "Close", false) { askToClose() }, LinearLayout.LayoutParams(-2, -2))
         view = GeckoView(this)
         view.setSession(session)
-        val title = Ui.text(this, pid, 15f, Ui.TEXT, true).apply { setPadding(24, 30, 24, 0) }
+        val title = Ui.text(this, prof.name, 15f, Ui.TEXT, true).apply { setPadding(24, 8, 24, 0); setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END }
         val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         titleRow.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
         tabsBtn = Ui.button(this, "Tabs 1", false) { tabsDialog() }
-        titleRow.addView(tabsBtn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 24; rightMargin = 8 })
-        titleRow.addView(Ui.button(this, "Passwords", false) { passwordsDialog() }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 24; rightMargin = 8 })
-        titleRow.addView(Ui.button(this, "Menu", false) { menuDialog() }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 24; rightMargin = 8 })
-        statusLine = Ui.text(this, "Loading your saved logins from the cloud...", 12f, Ui.MUTED).apply { setPadding(24, 0, 24, 4) }
+        titleRow.addView(tabsBtn, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = 8 })
+        titleRow.addView(Ui.button(this, "Passwords", false) { passwordsDialog() }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = 8 })
+        titleRow.addView(Ui.button(this, "Menu", false) { menuDialog() }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = 8 })
+        statusLine = Ui.text(this, if (proxy == null) "No proxy" else "Using this profile's proxy", 12f, Ui.MUTED).apply { setPadding(24, 0, 24, 4) }
         helperLine = Ui.text(this, "Password helper: waiting for a page...", 12f, Ui.MUTED).apply { setPadding(24, 0, 24, 4) }
         bar.setPadding(8, 8, 8, 8)
         fillBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE; setPadding(8, 4, 8, 4) }
@@ -160,50 +150,14 @@ class BrowserActivity : AppCompatActivity() {
 
         startUrl = intent.getStringExtra("url")?.takeIf { isWeb(it) } ?: prof.startUrl.ifBlank { "https://www.google.com/" }
 
-        // 1) get the logins saved by the Windows app   2) start the little helper inside the browser
-        // 3) hand them over   4) open the page (or open it anyway after 10 seconds)
-        if (marker.exists()) {
-            // Already brought over once. From now on this phone profile keeps its OWN logins:
-            // putting the (older) PC copies back every time would overwrite the newer ones.
-            statusLine.text = "Using this phone's own saved logins. Tap here to reload the logins from your PC."
-            statusLine.setOnClickListener { reloadFromPc(pid) }
-            openStart()
-        } else {
-            thread {
-                try { cookies = Cloud.cookies(pid) } catch (e: Exception) { cookies = JSONArray() }
-                runOnUiThread { trySend() }
-            }
-        }
-        // Always-on StrictBlocker adult-content filter, enforced inside the
-        // browser engine so it holds even through a proxy/VPN. No message ports
-        // needed - it just runs and blocks adult pages on its own.
-        runtime!!.webExtensionController.ensureBuiltIn(
-            "resource://android/assets/strictblocker/", "strictblocker@trickster"
-        ).accept({ }, { e -> android.util.Log.w("Trickster", "StrictBlocker filter load failed", e) })
-
+        // The first page waits for the adult-site filter, so nothing can open before it is ready.
+        runtime!!.webExtensionController.ensureBuiltIn("resource://android/assets/strictblocker/", "strictblocker@trickster")
+            .accept({ openStart() }, { toast("The adult-site filter couldn't start, so this profile was closed."); finish() })
         runtime!!.webExtensionController.ensureBuiltIn("resource://android/assets/messaging/", "logins@trickster.app")
             .accept({ ext ->
                 loginHelper = ext
                 tabs.forEach { linkLoginHelper(it) }
-                ext?.setMessageDelegate(object : WebExtension.MessageDelegate {
-                    override fun onConnect(p: WebExtension.Port) {
-                        port = p
-                        p.setDelegate(object : WebExtension.PortDelegate {
-                            override fun onPortMessage(message: Any, p2: WebExtension.Port) {
-                                val m = message as? JSONObject ?: return
-                                if (m.optString("type") == "done") runOnUiThread {
-                                    statusLine.text = "Loaded ${m.optInt("ok")} of ${m.optInt("total")} saved logins from your PC. After this, the phone keeps its own logins."
-                                    try { marker.writeText("ok") } catch (e: Exception) { }
-                                    if (forcing) { forcing = false; session.reload() } else openStart()
-                                } else runOnUiThread { trySend() }
-                            }
-                            override fun onDisconnect(p2: WebExtension.Port) { port = null }
-                        })
-                        runOnUiThread { trySend() }
-                    }
-                }, "trickster")
-            }, { runOnUiThread { statusLine.text = "Couldn't start the login helper."; openStart() } })
-        Handler(Looper.getMainLooper()).postDelayed({ if (!loaded) { statusLine.text = "Opened without the saved logins (took too long)."; openStart() } }, 10000)
+            }, { helperLine.text = "Password helper couldn't start." })
     }
 
     /** One open page. All tabs share this profile's logins and proxy. */
@@ -354,7 +308,7 @@ class BrowserActivity : AppCompatActivity() {
                     6 -> { newTab(startUrl, isPrivate = true); toast("Private: no history, and its logins go when all private tabs are closed.") }
                     7 -> privacyDialog()
                     8 -> askPassword("Back up bookmarks and tab sets", "Choose a password. Without it, the backup can't be opened. Website logins and saved passwords are not included.", true) {
-                        backupPassword = it; saveFile.launch("Trickster ${profile.id.replace(Regex("[^A-Za-z0-9_-]"), "_")}.trkbackup") }
+                        backupPassword = it; saveFile.launch("Trickster ${profile.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}.trkbackup") }
                     9 -> openFile.launch(arrayOf("*/*"))
                     10 -> routeDialog()
                 }
@@ -431,7 +385,7 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun clearSiteData() {
         AlertDialog.Builder(this).setTitle("Clear this profile's site data?")
-            .setMessage("This signs the profile out of every website on this phone and clears its history. Bookmarks, saved passwords and your PC are not changed.")
+            .setMessage("This signs the profile out of every website on this phone and clears its history. Bookmarks and saved passwords are kept.")
             .setPositiveButton("Clear") { _, _ ->
                 val what = StorageController.ClearFlags.COOKIES or StorageController.ClearFlags.DOM_STORAGES or
                     StorageController.ClearFlags.ALL_CACHES or StorageController.ClearFlags.AUTH_SESSIONS
@@ -446,11 +400,11 @@ class BrowserActivity : AppCompatActivity() {
         val host = SiteRoutes.clean(hostOf(uri))
         val owner = routes.profileFor(host) ?: return null
         if (owner == profile.id || host in stayHere || isFinishing) return null
-        if (Cloud.cachedProfiles().none { it.id == owner }) return null
+        val ownerName = Profiles(this).find(owner)?.name ?: return null
         val answer = GeckoResult<AllowOrDeny>()
         var choice = AllowOrDeny.DENY
         AlertDialog.Builder(this).setTitle("Open in another profile?")
-            .setMessage("You chose to open $host in $owner. Switching closes this profile and the tabs open in it.")
+            .setMessage("You chose to open $host in $ownerName. Switching closes this profile and the tabs open in it.")
             .setPositiveButton("Switch") { _, _ ->
                 setResult(RESULT_OK, android.content.Intent().putExtra("profile", owner).putExtra("url", uri)); askToClose()
             }
@@ -463,17 +417,15 @@ class BrowserActivity : AppCompatActivity() {
         if (!isWeb(tab.url)) { toast("Open a website first."); return }
         val host = SiteRoutes.clean(hostOf(tab.url))
         val now = routes.profileFor(host)
-        AlertDialog.Builder(this).setTitle("$host opens in: ${now ?: "any profile"}")
+        AlertDialog.Builder(this).setTitle("$host opens in: ${now?.let { Profiles(this).find(it)?.name } ?: "any profile"}")
             .setItems(arrayOf("Always use this profile", "Always use another profile", "Use any profile")) { _, i ->
                 when (i) {
                     0 -> { routes.set(host, profile.id); toast("Saved.") }
                     1 -> {
-                        val n = EditText(this).apply { hint = "Profile NO."; inputType = android.text.InputType.TYPE_CLASS_NUMBER }
-                        AlertDialog.Builder(this).setTitle("Which profile?").setMessage("Enter its number from the profile list.").setView(n)
-                            .setPositiveButton("Save") { _, _ ->
-                                val p = Cloud.cachedProfiles().firstOrNull { it.number.toString() == n.text.toString().trim() }
-                                if (p == null) toast("There's no profile with that number.") else { routes.set(host, p.id); toast("$host will open in ${p.id}.") }
-                            }.setNegativeButton("Cancel", null).show()
+                        val others = Profiles(this).list().filter { it.id != profile.id }
+                        if (others.isEmpty()) toast("You only have this profile.") else AlertDialog.Builder(this).setTitle("Which profile?")
+                            .setItems(others.map { it.name }.toTypedArray()) { _, n -> routes.set(host, others[n].id); toast("$host will open in ${others[n].name}.") }
+                            .setNegativeButton("Cancel", null).show()
                     }
                     2 -> { routes.all().keys.filter { host == it || host.endsWith("." + it) }.forEach { routes.set(it, null) }; toast("Saved.") }
                 }
@@ -528,10 +480,9 @@ class BrowserActivity : AppCompatActivity() {
         thread {
             val text = try {
                 val b = okhttp3.OkHttpClient.Builder().callTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-                if (profile.hasProxy) {
-                    val server = profile.proxy.optString("server", "").removePrefix("http://").removePrefix("https://")
-                    b.proxy(java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress.createUnresolved(
-                        server.substringBeforeLast(":"), server.substringAfterLast(":").toIntOrNull() ?: 8080)))
+                proxy?.let { p ->
+                    b.proxy(java.net.Proxy(if (p.type == "socks5") java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP,
+                        java.net.InetSocketAddress.createUnresolved(p.host, p.port)))
                     b.proxyAuthenticator { _, r ->
                         if (proxyUser.isEmpty() || r.request.header("Proxy-Authorization") != null) null
                         else r.request.newBuilder().header("Proxy-Authorization", okhttp3.Credentials.basic(proxyUser, proxyPass)).build()
@@ -541,11 +492,11 @@ class BrowserActivity : AppCompatActivity() {
                 b.build().newCall(okhttp3.Request.Builder().url("https://api.ipify.org").build()).execute().use { r ->
                     if (!r.isSuccessful) error("the check service answered ${r.code}")
                     val ip = r.body?.string()?.trim().orEmpty()
-                    (if (profile.hasProxy) "The proxy works." else "No proxy is set, so this is your phone's own address.") +
+                    (if (proxy != null) "The proxy works." else "No proxy is set, so this is your phone's own address.") +
                         "\n\nWebsites see: $ip\nTook ${System.currentTimeMillis() - began} ms"
                 }
             } catch (e: Exception) {
-                (if (profile.hasProxy) "The proxy didn't work, so websites won't load in this profile." else "No connection.") + "\n\n${e.message ?: ""}"
+                (if (proxy != null) "The proxy didn't work, so websites won't load in this profile." else "No connection.") + "\n\n${e.message ?: ""}"
             }
             runOnUiThread { if (!isFinishing) AlertDialog.Builder(this).setTitle("Connection").setMessage(text).setPositiveButton("Done", null).show() }
         }
@@ -557,7 +508,7 @@ class BrowserActivity : AppCompatActivity() {
             val d = resources.displayMetrics
             AlertDialog.Builder(this).setTitle("What websites can see").setMessage(
                 "Browser: $ua\n\nScreen: ${d.widthPixels} × ${d.heightPixels}, density ${d.density}\n" +
-                "Language: ${profile.config.optString("locale", "").ifBlank { java.util.Locale.getDefault().toLanguageTag() }}\n" +
+                "Language: ${java.util.Locale.getDefault().toLanguageTag()}\n" +
                 "Time zone: ${java.util.TimeZone.getDefault().id}\n\nThese are this phone's real details. Nothing here can be edited."
             ).setPositiveButton("Done", null).show()
         }
@@ -610,32 +561,6 @@ class BrowserActivity : AppCompatActivity() {
     override fun onStop() {
         if (blocked > 0) { browserLibrary.blockedTotal += blocked; blocked = 0 }
         AppLock.onStop(); super.onStop()
-    }
-
-    private fun trySend() {
-        val c = cookies ?: return
-        val p = port ?: return
-        if (loaded && !forcing) return
-        if (c.length() == 0) { statusLine.text = "No saved logins from your PC for this profile yet."; openStart(); return }
-        val list = JSONArray()
-        for (i in 0 until c.length()) {
-            val o = c.getJSONObject(i)
-            val domain = o.optString("domain", "")
-            if (domain.isBlank()) continue
-            val path = o.optString("path", "/")
-            val secure = o.optBoolean("secure", false) || o.optString("name").startsWith("__Secure-") || o.optString("name").startsWith("__Host-")
-            val j = JSONObject().put("url", (if (secure) "https://" else "http://") + domain.trimStart('.') + path)
-                .put("name", o.optString("name")).put("value", o.optString("value", ""))
-                .put("path", path).put("secure", secure).put("httpOnly", o.optBoolean("httpOnly", false))
-            if (domain.startsWith(".")) j.put("domain", domain)
-            when (o.optString("sameSite", "")) { "Lax" -> j.put("sameSite", "lax"); "Strict" -> j.put("sameSite", "strict"); "None" -> j.put("sameSite", "no_restriction") }
-            val exp = o.optDouble("expires", -1.0)
-            if (exp > 0) j.put("expirationDate", exp)
-            list.put(j)
-        }
-        statusLine.text = "Putting ${list.length()} saved logins into this profile..."
-        p.postMessage(JSONObject().put("type", "cookies").put("cookies", list))
-        cookies = null
     }
 
     private fun hostOf(origin: String) = try { java.net.URI(origin).host ?: origin } catch (e: Exception) { origin }
@@ -852,15 +777,6 @@ class BrowserActivity : AppCompatActivity() {
             }.setNegativeButton("Close", null).show()
     }
 
-    private fun reloadFromPc(pid: String) {
-        statusLine.text = "Loading your saved logins from the cloud..."
-        forcing = true
-        thread {
-            try { cookies = Cloud.cookies(pid) } catch (e: Exception) { cookies = JSONArray() }
-            runOnUiThread { trySend() }
-        }
-    }
-
     private fun openStart() {
         if (loaded) return
         loaded = true
@@ -868,6 +784,7 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun go(t: String) {
+        if (!loaded) return
         val s = t.trim(); if (s.isEmpty()) return
         session.loadUri(if (s.contains(" ") || !s.contains(".")) "https://www.google.com/search?q=" + java.net.URLEncoder.encode(s, "UTF-8")
                         else if (s.startsWith("http")) s else "https://$s")

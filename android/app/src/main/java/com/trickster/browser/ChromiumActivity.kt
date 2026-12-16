@@ -31,8 +31,7 @@ import androidx.webkit.WebViewFeature
 
 /**
  * TRIAL: one profile in Android's own Chromium (System WebView) instead of Firefox's engine.
- * It has separate storage from the Firefox version and starts signed out: no logins are copied in,
- * so trying it can't disturb a client's account. It identifies honestly as a WebView on this phone.
+ * It has separate storage from the Firefox version and starts signed out. It identifies honestly as a WebView on this phone.
  */
 class ChromiumActivity : AppCompatActivity() {
     private lateinit var web: WebView
@@ -48,10 +47,8 @@ class ChromiumActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null && intent.getBooleanExtra(AppLock.EXTRA_UNLOCKED, false)) AppLock.markUnlocked()
-        Cloud.init(this)
-        VersionGate.check(this)
         val pid = intent.getStringExtra("profile") ?: run { finish(); return }
-        val prof = Cloud.cachedProfiles().firstOrNull { it.id == pid } ?: run { finish(); return }
+        val prof = Profiles(this).find(pid) ?: run { finish(); return }
         if (Build.VERSION.SDK_INT < 28) { stopWith("Chromium needs Android 9 or newer."); return }
         try {
             fun asset(n: String) = assets.open("strictblocker/$n").bufferedReader().use { it.readText() }
@@ -59,27 +56,28 @@ class ChromiumActivity : AppCompatActivity() {
             // Each profile gets its own folder. One process can only ever use one, so it ends on close.
             if (folder == null) { WebView.setDataDirectorySuffix(pid.replace(Regex("[^A-Za-z0-9_]"), "_")); folder = pid }
             check(folder == pid) { "another profile is still closing" }
-            build(pid)
+            build(prof.name)
         } catch (e: Exception) { stopWith("Couldn't start Chromium: ${e.message}"); return }
 
         val start = { open(prof.startUrl.ifBlank { "https://www.google.com/" }) }
-        if (!prof.hasProxy) { note.text = "Chromium trial. No proxy. Signed out, with its own storage."; start(); return }
+        val p = Profiles(this).proxy(prof)
+        if (p == null) { note.text = "Chromium trial. No proxy. Signed out, with its own storage."; start(); return }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             stopWith("This phone's Chromium can't use a proxy. Update Android System WebView."); return
         }
-        val server = prof.proxy.optString("server", "").removePrefix("http://").removePrefix("https://").trimEnd('/')
-        proxyHost = server.substringBeforeLast(":"); proxyUser = prof.proxy.optString("username", ""); proxyPass = prof.proxy.optString("password", "")
+        Proxy.problem(p.type, p.host, p.port, p.username, p.password)?.let { stopWith(it); return }
+        proxyHost = p.host; proxyUser = p.username; proxyPass = p.password
         try {
             // No direct fallback: if the proxy is down, pages fail instead of showing the phone's address.
             ProxyController.getInstance().setProxyOverride(
-                ProxyConfig.Builder().addProxyRule("http://$server").build(), ContextCompat.getMainExecutor(this)) {
+                ProxyConfig.Builder().addProxyRule((if (p.type == "socks5") "socks://" else "http://") + p.host + ":" + p.port).build(), ContextCompat.getMainExecutor(this)) {
                 if (!isFinishing && !isDestroyed) { note.text = "Chromium trial. Using the profile's proxy. Signed out, with its own storage."; start() }
             }
         } catch (e: IllegalArgumentException) { stopWith("The proxy address isn't valid.") }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun build(pid: String) {
+    private fun build(name: String) {
         web = WebView(this)
         web.settings.apply {
             javaScriptEnabled = true; domStorageEnabled = true
@@ -93,8 +91,9 @@ class ChromiumActivity : AppCompatActivity() {
         }
         web.setDownloadListener { _, _, _, _, _ -> toast("Downloads aren't part of this trial.") }
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG); setPadding(8, Ui.dp(this@ChromiumActivity, 30), 8, 0) }
-        root.addView(Ui.text(this, "$pid  ·  Chromium", 15f, Ui.TEXT, true))
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
+        Ui.keepClear(root, 4)
+        root.addView(Ui.text(this, "$name  ·  Chromium", 15f, Ui.TEXT, true))
         note = Ui.text(this, "Starting...", 12f, Ui.MUTED); root.addView(note)
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 8, 0, 8) }
         address = Ui.input(this, "Search or type a link").apply {
