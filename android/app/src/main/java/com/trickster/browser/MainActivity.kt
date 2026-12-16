@@ -333,7 +333,7 @@ class MainActivity : AppCompatActivity() {
             if (p.json.optJSONObject("settings")?.optBoolean("private_browsing", false) == true) "on" else "off"
         AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf(
             "Open", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate",
-            "Delete", "Encrypted full backup", "Restore encrypted backup", privateLabel, "WebRTC privacy policy"
+            "Delete", "Encrypted full backup", "Restore encrypted backup", "Export portable config", "Import portable config", privateLabel, "WebRTC privacy policy"
         )) { _, i ->
             when (i) {
                 0 -> openFirst(p)
@@ -357,14 +357,19 @@ class MainActivity : AppCompatActivity() {
                     }.setNegativeButton("Cancel", null).show()
                 8 -> createFullBackup(p)
                 9 -> fullBackupOpen.launch(arrayOf("application/octet-stream", "*/*"))
-                10 -> attempt {
+                10 -> {
+                    pendingConfigProfile = p.id
+                    configSave.launch("Trickster-Profile-${p.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}.json")
+                }
+                11 -> configOpen.launch(arrayOf("application/json", "*/*"))
+                12 -> attempt {
                     profiles.edit(p.id) { o ->
                         val settings = o.optJSONObject("settings") ?: org.json.JSONObject().also { o.put("settings", it) }
                         settings.put("private_browsing", !settings.optBoolean("private_browsing", false))
                     }
                     toast("Private browsing setting saved. Reopen this profile to apply it.")
                 }
-                11 -> webrtcDialog(p)
+                13 -> webrtcDialog(p)
             }
         }.setNegativeButton("Close", null).show()
     }
