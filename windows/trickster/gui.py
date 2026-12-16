@@ -194,6 +194,7 @@ class TricksterWindow:
         locale = tk.StringVar(value="Melbourne, AU")
         current_fp = profile.get("platform_fingerprints", {}).get(self.platform, {}).get("fingerprint") or profile.get("fingerprint", {})
         webrtc = tk.StringVar(value=current_fp.get("webrtc_policy", "default"))
+        resist = tk.BooleanVar(value=bool(current_fp.get("resist_fingerprinting", False)))
         dialog = tk.Toplevel(self.root)
         dialog.title(f"Fingerprint · {profile['name']}")
         dialog.transient(self.root); dialog.grab_set()
@@ -218,18 +219,21 @@ class TricksterWindow:
         load_presets()
         ttk.Label(frame, text="WebRTC privacy policy").grid(row=3, column=0, sticky="w", pady=5)
         ttk.Combobox(frame, textvariable=webrtc, values=("default", "disable_non_proxied_udp", "disable"), state="readonly", width=48).grid(row=3, column=1, sticky="ew", pady=5)
-        ttk.Label(frame, text="Canvas/audio, hardware and font overrides remain diagnostic-only until Gecko support is verified.", wraplength=430).grid(row=4, column=0, columnspan=2, sticky="w", pady=10)
+        ttk.Checkbutton(frame, text="Enable Gecko built-in fingerprint resistance (standardizes some values)", variable=resist).grid(row=4, column=0, columnspan=2, sticky="w", pady=6)
+        ttk.Label(frame, text="This reduces fingerprinting entropy; it does not imitate the selected device. Canvas/audio seeds and fonts are not custom-overridden.", wraplength=430).grid(row=5, column=0, columnspan=2, sticky="w", pady=10)
 
         def apply():
             try:
                 apply_device_preset(profile, self.platform, device_class.get(), preset.get(), locale.get())
-                profile.setdefault("platform_fingerprints", {}).setdefault(self.platform, {}).setdefault("fingerprint", {})["webrtc_policy"] = webrtc.get()
+                platform_fp = profile.setdefault("platform_fingerprints", {}).setdefault(self.platform, {}).setdefault("fingerprint", {})
+                platform_fp["webrtc_policy"] = webrtc.get()
+                platform_fp["resist_fingerprinting"] = bool(resist.get())
                 save_profile(profile)
                 dialog.destroy(); self.refresh()
                 self.status.set("Fingerprint saved. Check the capability report for properties Gecko cannot override.")
             except Exception as exc:
                 messagebox.showerror("Fingerprint", str(exc), parent=dialog)
-        ttk.Button(frame, text="Apply to this profile", command=apply).grid(row=5, column=1, sticky="e", pady=(8, 0))
+        ttk.Button(frame, text="Apply to this profile", command=apply).grid(row=6, column=1, sticky="e", pady=(8, 0))
         frame.columnconfigure(1, weight=1)
 
     def proxy(self) -> None:
