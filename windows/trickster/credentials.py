@@ -19,5 +19,5 @@ def set_proxy_password(profile_id: str, password: str) -> None:
 def delete_proxy_password(profile_id: str) -> None:
     try:
         keyring.delete_password(PROXY_SERVICE, profile_id)
-    except keyring.errors.PasswordDeleteError:
+    except Exception:
         pass
