@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity() {
         main.addView(foot)
         setContentView(root)
         Updates.check(this, false)
+        if (savedInstanceState == null && Cloud.signedIn) syncNow()
     }
 
     override fun onStart() { super.onStart(); AppLock.onStart(this, LockActivity::class.java); reload() }
@@ -236,10 +237,10 @@ class MainActivity : AppCompatActivity() {
             ops.addView(Ui.small(this, "Proxy") { proxyDialog(p) }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
             ops.addView(Ui.small(this, "More") { actions(p) }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
             list.addView(row(Ui.BG, listOf(
-                Ui.text(this, if (p.number > 0) p.number.toString() else "–", 13f, Ui.ACCENT), name, ops,
+                Ui.text(this, if (p.number > 0) p.number.toString() else "–", 13f, Ui.ACCENT), name,
                 Ui.text(this, p.group.ifBlank { "–" }, 13f),
                 Ui.text(this, proxy?.let { "${it.optString("host")}:${it.optInt("port")}" } ?: "No proxy", 13f, if (proxy == null) Ui.MUTED else Ui.TEXT),
-                Ui.text(this, if (p.lastOpened > 0) android.text.format.DateUtils.getRelativeTimeSpanString(p.lastOpened).toString() else "Never", 13f, Ui.MUTED))))
+                Ui.text(this, if (p.lastOpened > 0) android.text.format.DateUtils.getRelativeTimeSpanString(p.lastOpened).toString() else "Never", 13f, Ui.MUTED), ops)).apply { setOnClickListener { actions(p) } })   // tap anywhere on the row for the same actions
             list.addView(Ui.line(this))
         }
         if (shown.size > limit) list.addView(Ui.small(this, "Show more (${shown.size - limit} left)") { limit += PAGE; render() }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(12), dp(10), 0, dp(10)) })
@@ -330,6 +331,6 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val PAGE = 100
         /** Title and width of each column. */
-        val COLUMNS = listOf("NO." to 40, "Profile" to 140, "Operation" to 210, "Group" to 110, "Proxy" to 170, "Last opened" to 110)
+        val COLUMNS = listOf("NO." to 40, "Profile" to 220, "Group" to 100, "Proxy" to 180, "Last opened" to 110, "Operation" to 210)
     }
 }
