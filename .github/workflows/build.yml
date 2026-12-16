@@ -34,6 +34,11 @@ jobs:
       - name: Run tests
         working-directory: windows
         run: python -m unittest discover -s tests -v
+      - name: Set Windows build metadata
+        working-directory: windows
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: Set-Content -Path trickster/_build.py -Value "BUILD_NUMBER = $env:BUILD_NUMBER"
       - name: Build Windows executable
         working-directory: windows
         run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name Trickster3 --add-data "trickster/device-catalogue.json;trickster" run_gui.py
@@ -69,6 +74,11 @@ jobs:
         run: |
           python -m compileall -q trickster
           python -m unittest discover -s tests -v
+      - name: Set macOS build metadata
+        working-directory: windows
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: echo "BUILD_NUMBER = $BUILD_NUMBER" > trickster/_build.py
       - name: Build macOS app
         working-directory: windows
         run: python -m PyInstaller --noconfirm --clean --windowed --name Trickster3 --add-data "trickster/device-catalogue.json:trickster" run_gui.py
