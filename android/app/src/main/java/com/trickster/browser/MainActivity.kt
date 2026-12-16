@@ -81,7 +81,7 @@ class MainActivity : AppCompatActivity() {
     // The browser closes with a result when a website belongs to another profile.
     private val browser: androidx.activity.result.ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val id = r.data?.getStringExtra("profile")
-        if (r.resultCode == RESULT_OK && id != null && AppLock.isOpen(this)) open(id, r.data?.getStringExtra("url"), false)
+        if (r.resultCode == RESULT_OK && id != null && AppLock.isOpen(this)) open(id, r.data?.getStringExtra("url"))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -447,10 +447,10 @@ class MainActivity : AppCompatActivity() {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && AppLock.isOpen(this)) then()
     }
 
-    private fun open(id: String, url: String?, chromium: Boolean) = whenClosed {
+    private fun open(id: String, url: String?) = whenClosed {
         attempt { profiles.edit(id) { it.put("last_opened", System.currentTimeMillis()) } }
         AppLock.stayingInside()
-        browser.launch(Intent(this, if (chromium) ChromiumActivity::class.java else BrowserActivity::class.java)
+        browser.launch(Intent(this, BrowserActivity::class.java)
             .putExtra("profile", id).putExtra("url", url).putExtra(AppLock.EXTRA_UNLOCKED, true))
     }
 
