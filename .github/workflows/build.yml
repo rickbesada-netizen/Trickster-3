@@ -46,6 +46,38 @@ jobs:
           path: windows/installer/Output/Trickster-3-Setup.exe
           if-no-files-found: error
 
+  macos:
+    name: macOS Firefox app
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r windows/requirements.txt
+      - name: Compile and test
+        working-directory: windows
+        run: |
+          python -m compileall -q trickster
+          python -m unittest discover -s tests -v
+      - name: Build macOS app
+        working-directory: windows
+        run: python -m PyInstaller --noconfirm --clean --windowed --name Trickster3 --add-data "trickster/device-catalogue.json:trickster" run_gui.py
+      - name: Package DMG
+        working-directory: windows
+        run: hdiutil create -volname "Trickster 3" -srcfolder dist/Trickster3.app -ov -format UDZO dist/Trickster-3-macOS.dmg
+      - name: Upload macOS installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: trickster3-macos-dmg
+          path: windows/dist/Trickster-3-macOS.dmg
+          if-no-files-found: error
+
   android:
     name: Android app
     runs-on: ubuntu-latest
