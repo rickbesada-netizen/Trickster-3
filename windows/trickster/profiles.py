@@ -78,6 +78,7 @@ def create_profile(name: str, profile_id: str | None = None) -> dict[str, Any]:
             "permissions": {"camera": False, "microphone": False, "location": False, "notifications": False, "clipboard": False},
         },
         "sync": {"enabled": False, "revision": 0, "last_synced_at": None},
+        "platform_fingerprints": {},
     }
     save_profile(data)
     return data
