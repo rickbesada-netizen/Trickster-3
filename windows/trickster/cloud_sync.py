@@ -131,9 +131,11 @@ class CloudSync:
             server = "http://" + server
         parsed = urllib.parse.urlsplit(server)
         scheme = parsed.scheme.lower()
-        kind = "socks5" if scheme in ("socks5", "socks5h", "socks") else "http" if scheme in ("http", "https") else None
-        if kind is None or not parsed.hostname:
-            return None
+        kind = "socks5" if scheme in ("socks5", "socks5h", "socks") else "socks4" if scheme == "socks4" else "http" if scheme in ("http", "https") else None
+        if kind is None:
+            raise CloudSyncError(f"Unsupported proxy protocol: {scheme}. The profile will not be switched to a direct connection.")
+        if not parsed.hostname:
+            raise CloudSyncError("The account contains a proxy without a valid hostname. Refusing to import it as a direct connection.")
         return {
             "type": kind, "host": parsed.hostname, "port": parsed.port or (443 if scheme == "https" else 8080),
             "username": row.get("username") or urllib.parse.unquote(parsed.username or "") or None,
