@@ -35,6 +35,49 @@ class MainActivity : AppCompatActivity() {
     private var limit = PAGE
     private lateinit var sync: CloudSync
     private var syncing = false
+    private var pendingBackupProfile: String? = null
+    private var pendingBackupPassword: String? = null
+    private val fullBackupSave = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val id = pendingBackupProfile
+        val password = pendingBackupPassword
+        pendingBackupProfile = null; pendingBackupPassword = null
+        if (uri == null || id == null || password == null) return@registerForActivityResult
+        status.text = "Creating encrypted full-profile backup..."
+        Thread {
+            val result = try {
+                val bytes = FullProfileBackup.create(this, profiles, id, password)
+                (contentResolver.openOutputStream(uri, "wt") ?: error("Couldn't open the backup destination.")).use { it.write(bytes) }
+                "Encrypted full-profile backup saved."
+            } catch (e: Exception) { "Backup failed: ${e.message}" }
+            runOnUiThread { status.text = result; toast(result) }
+        }.start()
+    }
+    private val fullBackupOpen = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val password = EditText(this).apply {
+            hint = "Backup password"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this).setTitle("Restore full profile")
+            .setMessage("This creates a new profile, restores its Gecko data and re-encrypts saved logins with this phone's secure storage.")
+            .setView(pad(password))
+            .setPositiveButton("Restore") { _, _ ->
+                val pass = password.text.toString()
+                if (pass.length < Backup.MIN_PASSWORD) { toast("Enter the backup password."); return@setPositiveButton }
+                whenClosed {
+                    status.text = "Restoring encrypted profile..."
+                    Thread {
+                        val result = try {
+                            val bytes = (contentResolver.openInputStream(uri) ?: error("Couldn't read that backup.")).use { it.readBytes() }
+                            val restored = FullProfileBackup.restore(this, profiles, bytes, pass)
+                            "Restored ${restored.name} as a new profile."
+                        } catch (e: Exception) { "Restore failed: ${e.message}" }
+                        runOnUiThread { status.text = result; toast(result); reload() }
+                    }.start()
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     // The browser closes with a result when a website belongs to another profile.
     private val browser: androidx.activity.result.ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val id = r.data?.getStringExtra("profile")
