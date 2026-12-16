@@ -20,9 +20,9 @@ Using Gecko on both platforms aligns the browser engine family. It does **not** 
 ## Current status
 
 - Windows: persistent Firefox profile directories, CRUD/rename/group/duplicate/delete, profile fingerprint selection, per-profile proxy configuration, live runtime diagnostics, JSON configuration import/export and password-encrypted full-profile backup/restore. A PyInstaller desktop build and Inno Setup installer are now built by CI; the latest installer artifact still needs a successful run.
-- Android: GeckoView multi-profile browser with isolated storage, optional proxy, tabs, downloads, saved passwords, app lock, privacy controls, encrypted bookmarks/tab-set backup and in-app updates. It includes an Android phone/tablet and locale selector plus a live device/fingerprint diagnostics screen. Gecko applies locale, viewport mode and WebGL preferences where supported. Hardware values, fonts, timezone, geolocation and canvas/audio seeds are not fully overridden.
+- Android: GeckoView multi-profile browser with isolated storage, optional proxy, tabs, downloads, saved passwords, app lock, privacy controls, encrypted full-profile backup/restore (including Gecko data, bookmarks, history, saved logins and proxy credentials) and in-app updates. It includes an Android phone/tablet and locale selector plus a live device/fingerprint diagnostics screen. Gecko applies locale, viewport mode and WebGL preferences where supported. Hardware values, fonts, timezone, geolocation and canvas/audio seeds are not fully overridden.
 - Shared profiles store separate Windows, Android, macOS and iOS-reference fingerprint configurations. A native macOS Firefox manager and DMG build have been added to CI; iOS cannot run the Gecko engine. Cross-device runtime verification remains outstanding.
-- Windows installer, macOS DMG and Android APK build pipelines run through GitHub Actions. Windows/macOS packages are unsigned; Android release signing still depends on the repository signing secret.
+- Windows installer, macOS DMG and Android APK build pipelines run through GitHub Actions. Windows/macOS packages are unsigned; Android release signing still depends on the repository signing secret. Desktop builds include automatic update checks against the published desktop release.
 
 ## Windows quick start
 
