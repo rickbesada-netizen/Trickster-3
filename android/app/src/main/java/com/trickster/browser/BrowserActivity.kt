@@ -101,12 +101,12 @@ class BrowserActivity : AppCompatActivity() {
         val languages = profileSettings.optString("accept_languages", "")
         if (languages.isNotBlank()) prefs.append("  intl.accept_languages: \"$languages\"\n")
         if (fingerprint.optBoolean("resist_fingerprinting", false)) {
-            prefs.append("  privacy.resistFingerprinting: true\\n")
-            prefs.append("  privacy.resistFingerprinting.letterboxing: true\\n")
+            prefs.append("  privacy.resistFingerprinting: true\n")
+            prefs.append("  privacy.resistFingerprinting.letterboxing: true\n")
         }
         val hardware = profileSettings.optJSONObject("hardware") ?: JSONObject()
         val hardwareConcurrency = hardware.optInt("hardware_concurrency", 0)
-        if (hardwareConcurrency > 0) prefs.append("  dom.maxHardwareConcurrency: $hardwareConcurrency\\n")
+        if (hardwareConcurrency > 0) prefs.append("  dom.maxHardwareConcurrency: $hardwareConcurrency\n")
         val webglVendor = fingerprint.optString("webgl_vendor", "")
         val webglRenderer = fingerprint.optString("webgl_renderer", "")
         if (webglVendor.isNotBlank()) prefs.append("  webgl.enable-debug-renderer-info: true\n  webgl.override-unmasked-vendor: \"$webglVendor\"\n")
