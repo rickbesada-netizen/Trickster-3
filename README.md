@@ -4,7 +4,7 @@ A cross-platform multi-profile browser built around the **Firefox/Gecko engine f
 
 ## Engine strategy
 
-- **Windows:** launch Mozilla Firefox (Gecko) with a dedicated Firefox profile for each Trickster profile. Automation is through Selenium WebDriver and geckodriver.
+- **Windows/macOS:** launch Mozilla Firefox directly with a dedicated Firefox profile and profile-specific `user.js` preferences. Normal browsing does not use WebDriver; Selenium is reserved for diagnostics and authenticated HTTP proxy sessions.
 - **Android:** embed Mozilla GeckoView. Each profile runs in its own GeckoView storage folder, one profile at a time.
 - **Shared layer:** one versioned profile format for identity settings, proxy configuration, profile metadata and portable preferences.
 
