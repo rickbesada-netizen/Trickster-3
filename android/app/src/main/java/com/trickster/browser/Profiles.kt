@@ -112,6 +112,8 @@ class Profiles(private val context: Context) {
         val o = JSONObject(from.json.toString()).put("id", newId()).put("name", (from.name + " copy").take(120))
             .put("created_at", now).put("updated_at", now)
         o.remove("last_opened"); o.remove("number"); o.remove("cloud_id"); o.remove("logins_offered")
+        o.put("sync", JSONObject().put("enabled", false).put("revision", 0).put("last_synced_at", JSONObject.NULL))
+        o.optJSONObject("settings")?.put("temporary", false)
         val random = SecureRandom()
         refreshFingerprintSeeds(o.optJSONObject("fingerprint"), random)
         val platformFingerprints = o.optJSONObject("platform_fingerprints")
