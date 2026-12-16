@@ -45,7 +45,8 @@
         "font_inventory": "diagnostic_only",
         "webrtc_policy": "not_implemented",
         "extensions": "not_implemented",
-        "automation": "not_implemented"
+        "automation": "not_implemented",
+        "profile_catalogue": "implemented_foundation"
       }
     }
   },
