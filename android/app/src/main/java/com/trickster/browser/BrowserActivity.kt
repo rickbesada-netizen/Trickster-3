@@ -882,7 +882,12 @@ class BrowserActivity : AppCompatActivity() {
         super.onDestroy()
         for (t in tabs) try { t.session.close() } catch (e: Exception) { }
         try { runtime?.shutdown() } catch (e: Exception) { }
-        // let it save logins, then end this browser process so the next profile starts fresh
-        Handler(Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 4000)
+        val temporary = ::profile.isInitialized && profile.json.optJSONObject("settings")?.optBoolean("temporary", false) == true
+        val temporaryId = if (temporary) profile.id else ""
+        // Give Gecko time to flush its data before deleting an ephemeral profile and ending the process.
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (temporary) try { Profiles(this).delete(temporaryId) } catch (e: Exception) { }
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }, 4000)
     }
 }
