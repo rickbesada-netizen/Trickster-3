@@ -28,7 +28,7 @@ class NativeFirefoxLaunchTests(unittest.TestCase):
                 "settings": {
                     "locale": "en-AU",
                     "accept_languages": "en-AU,en",
-                    "screen": {"width": 1600, "height": 900},
+                    "screen": {"width": 1600, "height": 900},\n                    "hardware": {"hardware_concurrency": 6},
                 },
                 "fingerprint": {"webgl_vendor": "Test GPU", "webgl_renderer": "Test Renderer",
                     "webrtc_policy": "disable_non_proxied_udp"},
@@ -47,6 +47,7 @@ class NativeFirefoxLaunchTests(unittest.TestCase):
         self.assertIn('user_pref("browser.privatebrowsing.autostart", true);', user_js)
         self.assertIn('user_pref("intl.locale.requested", "en-AU");', user_js)
         self.assertIn('user_pref("webgl.override-unmasked-vendor", "Test GPU");', user_js)
+        self.assertIn('user_pref("dom.maxHardwareConcurrency", 6);', user_js)
         self.assertIn('user_pref("media.peerconnection.ice.proxy_only", true);', user_js)
         self.assertNotIn("marionette", user_js.lower())
 
