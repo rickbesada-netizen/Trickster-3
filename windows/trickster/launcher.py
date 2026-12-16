@@ -2,12 +2,46 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+import json
+import tempfile
+import zipfile
+
+from .credentials import get_proxy_password
 
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
 from .profiles import profile_path
+
+
+def _proxy_auth_extension(profile_id: str, username: str, password: str) -> Path:
+    """Build a temporary Firefox WebExtension for HTTP proxy authentication."""
+    addon_id = f"trickster-proxy-{profile_id}@trickster3.local"
+    manifest = {
+        "manifest_version": 2,
+        "name": "Trickster 3 Proxy Authentication",
+        "version": "1.0.0",
+        "description": "Supplies credentials only to HTTP proxy authentication challenges.",
+        "permissions": ["webRequest", "webRequestBlocking", "<all_urls>"],
+        "background": {"scripts": ["background.js"]},
+        "applications": {"gecko": {"id": addon_id}},
+    }
+    credentials = {"username": username, "password": password}
+    script = (
+        "const credentials = " + json.dumps(credentials) + ";\n"
+        "browser.webRequest.onAuthRequired.addListener((details) => {\n"
+        "  if (!details.isProxy) return {};\n"
+        "  return { authCredentials: credentials };\n"
+        "}, { urls: [\"<all_urls>\"] }, [\"blocking\"]);\n"
+    )
+    handle = tempfile.NamedTemporaryFile(prefix="trickster-proxy-", suffix=".xpi", delete=False)
+    handle.close()
+    path = Path(handle.name)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("manifest.json", json.dumps(manifest))
+        archive.writestr("background.js", script)
+    return path
 
 
 def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> webdriver.Firefox:
@@ -82,5 +116,21 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
         options.binary_location = str(Path(firefox_binary))
 
     driver = webdriver.Firefox(service=Service(), options=options)
-    driver.set_window_size(width, height)
-    return driver
+    try:
+        proxy = settings.get("proxy") or {}
+        password_ref = proxy.get("password_ref")
+        if password_ref:
+            username = proxy.get("username") or ""
+            password = get_proxy_password(str(profile["id"]))
+            if not username or not password:
+                raise RuntimeError("This profile references an authenticated proxy but its password is missing from the operating-system credential vault.")
+            extension = _proxy_auth_extension(str(profile["id"]), username, password)
+            try:
+                driver.install_addon(str(extension), temporary=True)
+            finally:
+                extension.unlink(missing_ok=True)
+        driver.set_window_size(width, height)
+        return driver
+    except Exception:
+        driver.quit()
+        raise
