@@ -28,7 +28,8 @@ class NativeFirefoxLaunchTests(unittest.TestCase):
                 "settings": {
                     "locale": "en-AU",
                     "accept_languages": "en-AU,en",
-                    "screen": {"width": 1600, "height": 900},\n                    "hardware": {"hardware_concurrency": 6},
+                    "screen": {"width": 1600, "height": 900},
+                    "hardware": {"hardware_concurrency": 6},
                 },
                 "fingerprint": {"webgl_vendor": "Test GPU", "webgl_renderer": "Test Renderer",
                     "webrtc_policy": "disable_non_proxied_udp"},
