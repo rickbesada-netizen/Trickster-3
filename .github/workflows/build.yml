@@ -159,3 +159,34 @@ jobs:
           gh release upload android Trickster-3-Android.apk --clobber
           gh release upload android version.json --clobber
           gh release edit android --notes "Build $BUILD. Open Trickster-3-Android.apk on your phone to install it."
+
+
+  publish-desktop:
+    name: Publish Windows and macOS installers
+    needs: [windows, macos]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish-desktop
+    steps:
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: trickster3-windows-installer
+          path: desktop/windows
+      - name: Download macOS installer
+        uses: actions/download-artifact@v4
+        with:
+          name: trickster3-macos-dmg
+          path: desktop/macos
+      - name: Publish desktop release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          gh release view desktop >/dev/null 2>&1 || gh release create desktop --title "Trickster 3 for Windows and macOS" --notes ""
+          gh release upload desktop desktop/windows/Trickster-3-Setup.exe --clobber
+          gh release upload desktop desktop/macos/Trickster-3-macOS.dmg --clobber
+          gh release edit desktop --notes "Build $BUILD. Windows: install Trickster-3-Setup.exe. macOS: open Trickster-3-macOS.dmg. These builds are currently unsigned."
