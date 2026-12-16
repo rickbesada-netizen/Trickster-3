@@ -422,7 +422,7 @@ class TricksterWindow:
                 proxy = platform_settings.get("proxy") or profile.get("settings", {}).get("proxy") or {}
                 if proxy.get("password_ref"):
                     driver = launch_firefox(profile)
-                    driver.get("about:blank")
+                    driver.get(profile.get("start_url") or "about:blank")
                     self.drivers.append(driver)
                     message = f"{profile['name']} is running with authenticated proxy support. This launch uses WebDriver."
                 else:
