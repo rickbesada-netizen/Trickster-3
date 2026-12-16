@@ -296,7 +296,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun actions(p: Profile) {
-        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate", "Delete", "Encrypted full backup", "Restore encrypted backup", "Private browsing profile: " + if (p.json.optJSONObject("settings")?.optBoolean("private_browsing", false) == true) "on" else "off")) { _, i ->
+        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate", "Delete", "Encrypted full backup", "Restore encrypted backup", "Private browsing profile: " + if (p.json.optJSONObject("settings")?.optBoolean("private_browsing", false) == true) "on" else "off", "WebRTC privacy policy")) { _, i ->
             when (i) {
                 0 -> openFirst(p)
                 1 -> open(p.id, null, true)
@@ -320,6 +320,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     toast("Private browsing setting saved. Reopen this profile to apply it.")
                 }
+                12 -> webrtcDialog(p)
             }
         }.setNegativeButton("Close", null).show()
     }
@@ -338,6 +339,30 @@ class MainActivity : AppCompatActivity() {
                 pendingBackupProfile = p.id
                 pendingBackupPassword = value
                 whenClosed { fullBackupSave.launch("Trickster-3-${p.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}.t3backup") }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun webrtcDialog(p: Profile) {
+        val policies = arrayOf("Default", "Block non-proxied UDP", "Disable WebRTC")
+        val values = arrayOf("default", "disable_non_proxied_udp", "disable")
+        val current = p.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")
+            ?.optJSONObject("fingerprint")?.optString("webrtc_policy")
+            ?: p.json.optJSONObject("fingerprint")?.optString("webrtc_policy", "default") ?: "default"
+        val selected = values.indexOf(current).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("WebRTC privacy · undefined")
+            .setSingleChoiceItems(policies, selected) { dialog, which ->
+                attempt {
+                    profiles.edit(p.id) { o ->
+                        val base = o.optJSONObject("fingerprint") ?: org.json.JSONObject().also { o.put("fingerprint", it) }
+                        base.put("webrtc_policy", values[which])
+                        val platforms = o.optJSONObject("platform_fingerprints") ?: org.json.JSONObject().also { o.put("platform_fingerprints", it) }
+                        val android = platforms.optJSONObject("android") ?: org.json.JSONObject().also { platforms.put("android", it) }
+                        val fp = android.optJSONObject("fingerprint") ?: org.json.JSONObject().also { android.put("fingerprint", it) }
+                        fp.put("webrtc_policy", values[which])
+                    }
+                    toast("WebRTC policy saved. Reopen the browser profile to apply it.")
+                }
+                dialog.dismiss()
             }.setNegativeButton("Cancel", null).show()
     }
 
