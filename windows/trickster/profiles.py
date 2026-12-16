@@ -24,6 +24,7 @@ def _profile_root() -> Path:
 
 
 PROFILE_ROOT = _profile_root()
+TEMP_PROFILE_ROOT = Path(tempfile.gettempdir()) / "Trickster3" / "TemporaryProfiles"
 PROFILE_ID = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 
 
@@ -144,6 +145,7 @@ def duplicate_profile(profile_id: str, new_name: str | None = None) -> dict[str,
         duplicate.pop(key, None)
     if duplicate.get("settings", {}).get("proxy"):
         duplicate["settings"]["proxy"]["password_ref"] = None
+    duplicate.setdefault("settings", {})["temporary"] = False
     # A duplicate starts with fresh per-profile entropy while retaining the
     # selected device family/model. Canvas/audio modes remain native today.
     seed_records = [duplicate.get("fingerprint", {})]
@@ -166,11 +168,28 @@ def delete_profile(profile_id: str, delete_browser_data: bool = True) -> None:
     if not folder.exists():
         raise FileNotFoundError(f"No Trickster profile named {profile_id!r}.")
     delete_proxy_password(profile_id)
+    shutil.rmtree(TEMP_PROFILE_ROOT / profile_id, ignore_errors=True)
     if delete_browser_data:
         shutil.rmtree(folder)
     else:
         (folder / "profile.json").unlink(missing_ok=True)
         # Keep browser data only if the user explicitly asks; it is no longer listed.
+
+
+
+def cleanup_temporary_profiles() -> int:
+    """Remove temporary profiles left behind after Firefox has exited or the app crashed."""
+    removed = 0
+    for profile in list_profiles():
+        if not profile.get("settings", {}).get("temporary"):
+            continue
+        data_dir = TEMP_PROFILE_ROOT / profile["id"]
+        if any((data_dir / name).exists() for name in ("parent.lock", ".parentlock", "lock")):
+            continue
+        shutil.rmtree(data_dir, ignore_errors=True)
+        delete_profile(profile["id"])
+        removed += 1
+    return removed
 
 
 def export_profile(profile_id: str, destination: str | Path) -> Path:
@@ -195,5 +214,6 @@ def import_profile(source: str | Path, new_name: str | None = None) -> dict[str,
         data.pop(key, None)
     if data.get("settings", {}).get("proxy"):
         data["settings"]["proxy"]["password_ref"] = None
+    data.setdefault("settings", {})["temporary"] = False
     save_profile(data)
     return data
