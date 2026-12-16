@@ -8,6 +8,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .backups import create_backup, restore_backup
 from .fingerprints import apply_device_preset, available_locales, available_presets
+from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox
 from .profiles import (
     create_profile, delete_profile, duplicate_profile, export_profile,
@@ -54,7 +55,7 @@ class TricksterWindow:
             ("Delete", self.delete), ("Fingerprint", self.fingerprint),
             ("Proxy", self.proxy), ("Export config", self.export),
             ("Import config", self.import_config), ("Encrypted backup", self.backup),
-            ("Restore backup", self.restore), ("Launch Firefox", self.launch),
+            ("Restore backup", self.restore), ("Diagnostics", self.diagnostics), ("Launch Firefox", self.launch),
         )
         for label, command in buttons:
             ttk.Button(actions, text=label, command=command).pack(side="left", padx=(0, 5), pady=3)
