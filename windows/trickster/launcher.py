@@ -90,23 +90,28 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
 
     proxy = settings.get("proxy")
     if proxy:
-        proxy_type = proxy.get("type", "http").lower()
-        host = proxy["host"]
-        port = int(proxy["port"])
+        proxy_type = str(proxy.get("type", "http")).lower()
+        host = str(proxy.get("host", "")).strip()
+        port = int(proxy.get("port", 0))
+        if proxy_type not in ("http", "ssl", "socks4", "socks5"):
+            raise ValueError(f"Unsupported proxy protocol {proxy_type!r}. Firefox will not fall back to a direct connection.")
+        if not host or not 1 <= port <= 65535:
+            raise ValueError("The proxy host or port is invalid. Firefox will not start with a broken proxy.")
+        options.set_preference("network.proxy.type", 1)
+        options.set_preference("network.proxy.failover_direct", False)
+        options.set_preference("network.proxy.allow_bypass", False)
+        options.set_preference("network.proxy.no_proxies_on", "")
         if proxy_type in ("http", "ssl"):
-            options.set_preference("network.proxy.type", 1)
             options.set_preference("network.proxy.http", host)
             options.set_preference("network.proxy.http_port", port)
             options.set_preference("network.proxy.ssl", host)
             options.set_preference("network.proxy.ssl_port", port)
-        elif proxy_type in ("socks4", "socks5"):
-            options.set_preference("network.proxy.type", 1)
+        else:
             options.set_preference("network.proxy.socks", host)
             options.set_preference("network.proxy.socks_port", port)
             options.set_preference("network.proxy.socks_version", 5 if proxy_type == "socks5" else 4)
             if proxy_type == "socks5":
                 options.set_preference("network.proxy.socks_remote_dns", True)
-        options.set_preference("network.proxy.no_proxies_on", "")
 
     screen = settings.get("screen", {})
     width = int(screen.get("width", 1280))
