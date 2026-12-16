@@ -87,14 +87,27 @@ class BrowserLibrary(context: Context, profileId: String) {
         set(v) { prefs.edit().putInt("blocked_total", v).apply() }
 
     /** Never includes passwords, website logins, history, proxies or fingerprint settings. */
-    fun exportText(): String = JSONObject().put("bookmarks", bookmarks()).put("tab_sets", tabSets())
-        .put("block_trackers", blockTrackers).put("https_only", httpsOnly).toString()
+    fun exportText(): String = JSONObject().put("bookmarks", bookmarks()).put("history", history())
+        .put("tab_sets", tabSets()).put("block_trackers", blockTrackers)
+        .put("https_only", httpsOnly).toString()
 
     /** Adds what's missing and keeps everything already here. */
     @Synchronized fun importText(text: String) {
         val o = JSONObject(text)
         o.optJSONArray("bookmarks")?.let { rows ->
             for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { addBookmark(it.optString("url"), it.optString("title")) }
+        }
+        o.optJSONArray("history")?.let { rows ->
+            val current = history()
+            val seen = HashSet<String>()
+            val merged = JSONArray()
+            for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { item ->
+                if (seen.add(item.optString("url"))) merged.put(item)
+            }
+            for (i in 0 until current.length()) current.optJSONObject(i)?.let { item ->
+                if (seen.add(item.optString("url")) && merged.length() < 499) merged.put(item)
+            }
+            prefs.edit().putString("history", merged.toString()).apply()
         }
         o.optJSONArray("tab_sets")?.let { rows ->
             val have = tabSets().let { t -> (0 until t.length()).mapNotNull { t.optJSONObject(it)?.optString("name") } }
