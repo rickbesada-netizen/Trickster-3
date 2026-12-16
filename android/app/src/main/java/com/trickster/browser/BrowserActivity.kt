@@ -183,7 +183,10 @@ class BrowserActivity : AppCompatActivity() {
         // No user-agent override: this engine is Firefox, and claiming to be Chrome on a Mac makes
         // Google's sign-in refuse it ("browser may not be secure"). It identifies as what it is.
         val session = GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(isPrivate)
-            .useTrackingProtection(isPrivate || browserLibrary.blockTrackers).build())
+            .useTrackingProtection(isPrivate || browserLibrary.blockTrackers)
+            .userAgentMode(if (DesktopSites.on(this@BrowserActivity)) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+            .viewportMode(if (DesktopSites.on(this@BrowserActivity)) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
+            .build())
         var url = waitingUrl ?: ""
         var title = ""
         var canBack = false
@@ -314,7 +317,7 @@ class BrowserActivity : AppCompatActivity() {
             .setItems(arrayOf("Bookmark this page", "Bookmarks and history", "Saved tab sets", "Find in page",
                 "Downloads", "Clear this profile's site data", "New private tab", "Privacy and permissions",
                 "Back up this profile's browser data", "Restore a backup",
-                "Choose a profile for this website")) { _, i ->
+                "Choose a profile for this website", "Desktop sites: " + if (DesktopSites.on(this)) "on" else "off")) { _, i ->
                 when (i) {
                     0 -> bookmarkCurrentPage()
                     1 -> libraryDialog()
@@ -329,6 +332,7 @@ class BrowserActivity : AppCompatActivity() {
                         backupPassword = it; saveFile.launch("Trickster ${profile.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}.trkbackup") }
                     9 -> openFile.launch(arrayOf("*/*"))
                     10 -> routeDialog()
+                    11 -> toggleDesktop()
                 }
             }.setNegativeButton("Close", null).show()
     }
@@ -450,6 +454,15 @@ class BrowserActivity : AppCompatActivity() {
             }.setNegativeButton("Close", null).show()
     }
 
+    private fun toggleDesktop() {
+        val on = !DesktopSites.on(this); DesktopSites.set(this, on)
+        tabs.forEach {
+            it.session.settings.userAgentMode = if (on) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+            it.session.settings.viewportMode = if (on) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+        }
+        session.reload(); toast(if (on) "Websites now show their computer version." else "Websites now show their phone version.")
+    }
+
     private fun applyHttpsOnly() {
         runtime!!.settings.setAllowInsecureConnections(
             if (browserLibrary.httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL)
@@ -527,7 +540,8 @@ class BrowserActivity : AppCompatActivity() {
             AlertDialog.Builder(this).setTitle("What websites can see").setMessage(
                 "Browser: $ua\n\nScreen: ${d.widthPixels} × ${d.heightPixels}, density ${d.density}\n" +
                 "Language: ${java.util.Locale.getDefault().toLanguageTag()}\n" +
-                "Time zone: ${java.util.TimeZone.getDefault().id}\n\nThese are this phone's real details. Nothing here can be edited."
+                "Time zone: ${java.util.TimeZone.getDefault().id}\n\n" +
+                (if (DesktopSites.on(this)) "Desktop sites is on, so websites are asked for their computer version. The rest are this phone's real details." else "These are this phone's real details.")
             ).setPositiveButton("Done", null).show()
         }
     }

@@ -16,6 +16,8 @@ class CloudSync(private val context: Context, private val profiles: Profiles) {
         val org = Cloud.orgId ?: throw CloudError("Sign in first.")
         var added = 0; var updated = 0
         val rows = Cloud.profiles()
+        // The same NO. as Trickster 2, which counts profiles in plain name order.
+        val order = rows.map { it.getString("profile_id") }.sorted().withIndex().associate { (i, n) -> n to i + 1 }
         for (row in rows) {
             val name = row.getString("profile_id")
             val id = localId(org, name)
@@ -26,11 +28,13 @@ class CloudSync(private val context: Context, private val profiles: Profiles) {
             // Only touch the phone's copy when the account's version changed, so edits made here are kept.
             val stamp = hash(listOf(name, client, start, group, proxy?.run { "$type|$host|$port|$username|$password" }).joinToString("\u0001"))
             val have = profiles.find(id)
+            val number = order.getValue(name)
+            if (have != null && have.number != number) profiles.edit(id) { it.put("number", number) }
             if (have != null && prefs.getString("stamp_$id", "") == stamp) continue
             if (have == null) profiles.createWithId(id, name)
             profiles.setProxy(id, proxy)
             profiles.edit(id) {
-                it.put("cloud_id", name); it.put("name", name.take(120)); it.put("group", group.ifBlank { "General" })
+                it.put("number", number); it.put("cloud_id", name); it.put("name", name.take(120)); it.put("group", group.ifBlank { "General" })
                 it.put("client", client); it.put("start_url", start.takeIf { u -> u.startsWith("http://") || u.startsWith("https://") } ?: "")
             }
             prefs.edit().putString("stamp_$id", stamp).apply()
