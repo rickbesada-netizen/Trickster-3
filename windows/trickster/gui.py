@@ -219,7 +219,7 @@ class TricksterWindow:
         frame = ttk.Frame(dialog, padding=18); frame.pack(fill="both", expand=True)
         fields = {}
         current_password = get_proxy_password(profile["id"]) or ""
-        for row, (key, label) in enumerate((("type", "Type (http / socks5)"), ("host", "Host"), ("port", "Port"), ("username", "Username"), ("password", "Password (stored in OS credential vault)"))):
+        for row, (key, label) in enumerate((("type", "Type (http / socks4 / socks5)"), ("host", "Host"), ("port", "Port"), ("username", "Username"), ("password", "Password (stored in OS credential vault)"))):
             ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=4)
             entry = ttk.Entry(frame, width=42, show="*" if key == "password" else "")
             entry.insert(0, current_password if key == "password" else str(current.get(key, "")))
@@ -230,11 +230,11 @@ class TricksterWindow:
                 kind = fields["type"].get().strip().lower()
                 host = fields["host"].get().strip()
                 port = int(fields["port"].get())
-                if kind not in ("http", "socks5") or not host or not 1 <= port <= 65535: raise ValueError("Enter a valid HTTP/SOCKS5 proxy host and port.")
+                if kind not in ("http", "socks4", "socks5") or not host or not 1 <= port <= 65535: raise ValueError("Enter a valid HTTP/SOCKS5 proxy host and port.")
                 username = fields["username"].get().strip()
                 password = fields["password"].get()
-                if kind == "socks5" and password:
-                    raise ValueError("Authenticated SOCKS5 proxies are not supported by the desktop Firefox adapter. Use HTTP authentication.")
+                if kind in ("socks4", "socks5") and password:
+                    raise ValueError("Authenticated SOCKS proxies are not supported by the desktop Firefox adapter. Use HTTP authentication.")
                 if password:
                     if not username: raise ValueError("Enter the proxy username as well as its password.")
                     set_proxy_password(profile["id"], password)
