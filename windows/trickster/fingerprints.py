@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import json
+import secrets
+import sys
+from pathlib import Path
+from typing import Any
+
+CATALOGUE_PATH = Path(__file__).with_name("device-catalogue.json")
+
+
+def load_catalogue() -> dict[str, Any]:
+    return json.loads(CATALOGUE_PATH.read_text(encoding="utf-8"))
+
+
+def available_presets(platform: str, device_class: str | None = None) -> list[dict[str, Any]]:
+    catalogue = load_catalogue()
+    item = catalogue["platforms"].get(platform)
+    if not item or item.get("support") == "unsupported_gecko_engine":
+        return []
+    if item["kind"] == "desktop":
+        return list(item.get("gpus", []))
+    if device_class not in ("phone", "tablet"):
+        return []
+    return list(item.get("phones" if device_class == "phone" else "tablets", []))
+
+
+def available_locales() -> list[dict[str, Any]]:
+    return load_catalogue()["locales"]
+
+
+def apply_device_preset(
+    profile: dict[str, Any],
+    platform: str,
+    device_class: str,
+    preset_label: str,
+    locale_label: str = "Melbourne, AU",
+) -> dict[str, Any]:
+    """Apply a migrated Trickster 2 hardware preset to one Trickster 3 profile.
+
+    Chromium UA strings and Chromium-only JS injection are intentionally not
+    carried across. Firefox/GeckoView keeps its native, version-correct UA.
+    Values that Gecko cannot currently override remain profile metadata and
+    are reported in platform-capabilities.json.
+    """
+    if platform == "ios":
+        raise ValueError("iOS uses Apple's WebKit engine; Trickster 3's Gecko build cannot run there.")
+    if platform not in ("windows", "macos", "android"):
+        raise ValueError("Choose Windows, macOS or Android.")
+    if platform == "windows" and sys.platform != "win32":
+        raise ValueError("A Windows device preset can only be applied by the Windows Gecko build.")
+    if platform == "macos" and sys.platform != "darwin":
+        raise ValueError("A macOS device preset can only be applied by the macOS Gecko build.")
+    if platform == "android":
+        if device_class not in ("phone", "tablet"):
+            raise ValueError("Android presets must be a phone or tablet.")
+    elif device_class not in ("desktop", "laptop"):
+        raise ValueError("Desktop Gecko presets must be a desktop or laptop.")
+
+    candidates = available_presets(platform, device_class)
+    preset = next((item for item in candidates if item.get("label") == preset_label), None)
+    if preset is None:
+        raise ValueError(f"Unknown {platform} {device_class} preset: {preset_label}")
+
+    catalogue = load_catalogue()
+    locale = next((x for x in catalogue["locales"] if x["label"] == locale_label), None)
+    if locale is None:
+        raise ValueError(f"Unknown locale preset: {locale_label}")
+
+    settings = profile.setdefault("settings", {})
+    fingerprint = profile.setdefault("fingerprint", {})
+    if platform == "android":
+        viewport = preset["viewport"]
+        settings["screen"] = {
+            "width": viewport["width"], "height": viewport["height"],
+            "device_scale_factor": preset["device_scale_factor"],
+            "touch": True, "mobile": device_class == "phone",
+        }
+        settings["hardware"] = {
+            "hardware_concurrency": preset["hardware_concurrency"],
+            "device_memory_gb": preset["device_memory"],
+        }
+        gpu_vendor, gpu_renderer = preset["gpu_vendor"], preset["gpu_renderer"]
+        model = preset["label"]
+        fonts = catalogue["platforms"]["android"]["fonts"]
+    else:
+        gpu_vendor, gpu_renderer = preset["vendor"], preset["renderer"]
+        cls = catalogue["desktop_classes"][device_class]
+        width, height = cls["screens"][0]
+        settings["screen"] = {"width": width, "height": height, "device_scale_factor": 1, "touch": False, "mobile": False}
+        settings["hardware"] = {
+            "hardware_concurrency": cls["hardware_concurrency"][0],
+            "device_memory_gb": cls["device_memory_gb"][0],
+        }
+        model = preset["label"]
+        fonts = catalogue["platforms"][platform]["fonts"]
+
+    settings["device_platform"] = platform
+    settings["device_class"] = device_class
+    settings["device_model"] = model
+    settings["fonts"] = list(fonts)
+    settings["locale"] = locale["locale"]
+    settings["accept_languages"] = locale["locale"] + "," + locale["locale"].split("-")[0]
+    settings["timezone_id"] = locale["timezone_id"]
+    settings["geolocation"] = dict(locale["geolocation"])
+    # Do not carry over Chromium UA strings: Gecko supplies its own accurate UA.
+    settings["user_agent"] = None
+
+    seed = secrets.randbelow(2_000_000_000) + 1
+    fingerprint.update({
+        "device_platform": platform,
+        "device_class": device_class,
+        "device_model": model,
+        "device_preset_id": f"{platform}:{device_class}:{model.lower().replace(' ', '-')}",
+        "webgl_vendor": gpu_vendor,
+        "webgl_renderer": gpu_renderer,
+        "fonts": list(fonts),
+        "canvas_seed": seed,
+        "audio_seed": (seed * 1103515245 + 12345) % 2_000_000_000,
+        # Engine-level seeded canvas/audio overrides are not ported yet.
+        "canvas_mode": "native",
+        "audio_mode": "native",
+    })
+    profile["template_id"] = fingerprint["device_preset_id"]
+    return profile
