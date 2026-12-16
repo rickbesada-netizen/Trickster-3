@@ -24,13 +24,15 @@ class TricksterWindow:
 
         body = ttk.Frame(root, padding=(16, 0, 16, 16))
         body.pack(fill="both", expand=True)
-        self.tree = ttk.Treeview(body, columns=("group", "engine", "proxy"), show="tree headings", selectmode="browse")
+        self.tree = ttk.Treeview(body, columns=("group", "engine", "proxy", "fingerprint"), show="tree headings", selectmode="browse")
         self.tree.heading("group", text="Group")
         self.tree.heading("engine", text="Engine")
         self.tree.heading("proxy", text="Proxy")
+        self.tree.heading("fingerprint", text="Device fingerprint")
         self.tree.column("group", width=160)
         self.tree.column("engine", width=100)
-        self.tree.column("proxy", width=220)
+        self.tree.column("proxy", width=180)
+        self.tree.column("fingerprint", width=240)
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", self._select)
 
@@ -60,8 +62,10 @@ class TricksterWindow:
         for profile in list_profiles():
             proxy = profile.get("settings", {}).get("proxy") or {}
             proxy_text = f"{proxy.get('type', 'proxy')}://{proxy.get('host', '')}:{proxy.get('port', '')}" if proxy else "Direct"
+            fingerprint = profile.get("fingerprint", {})
+            device = fingerprint.get("device_model") or "Default Gecko"
             self.tree.insert("", "end", iid=profile["id"], values=(
-                profile.get("group", "General"), "Firefox / Gecko", proxy_text
+                profile.get("group", "General"), "Firefox / Gecko", proxy_text, device
             ), text=profile["name"])
         # Display profile names in the first visible column via the tree's row label.
         self.tree.heading("#0", text="Profile")
