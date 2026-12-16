@@ -96,7 +96,8 @@ def collect_diagnostics(profile: dict[str, Any]) -> dict[str, Any]:
             expected = hardware.get(key)
             if expected is not None:
                 observed = actual.get(actual_key)
-                checks.append({"property": label, "expected": expected, "actual": observed, "status": "diagnostic_only"})
+                status = "match" if observed == expected else "host_limited" if observed is not None and observed < expected else "not_applied"
+                checks.append({"property": label, "expected": expected, "actual": observed, "status": status})
 
         return {"profile": profile.get("name"), "actual": actual, "checks": checks, "probe_note": "This diagnostic probe is launched through Selenium, so navigator.webdriver may be true here. Normal desktop browsing launches Firefox directly without WebDriver."}
     finally:
