@@ -26,9 +26,9 @@ from .profiles import (
 class TricksterWindow:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        cleanup_temporary_profiles()
         if has_app_pin() and not self._unlock_prompt():
             raise SystemExit("App lock cancelled.")
+        cleanup_temporary_profiles()
         self.root.title("Trickster 3 — Gecko Profile Manager")
         self.root.geometry("1040x650")
         self.root.minsize(820, 520)
