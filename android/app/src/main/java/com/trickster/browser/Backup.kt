@@ -23,18 +23,22 @@ object Backup {
         }
     }
 
-    fun lock(text: String, password: String): ByteArray {
+    fun lock(text: String, password: String): ByteArray = lockBytes(text.toByteArray(), password)
+
+    fun lockBytes(data: ByteArray, password: String): ByteArray {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
-        return HEADER + salt + nonce + cipher(Cipher.ENCRYPT_MODE, password, salt, nonce).doFinal(text.toByteArray())
+        return HEADER + salt + nonce + cipher(Cipher.ENCRYPT_MODE, password, salt, nonce).doFinal(data)
     }
 
-    fun unlock(file: ByteArray, password: String): String {
+    fun unlock(file: ByteArray, password: String): String = String(unlockBytes(file, password))
+
+    fun unlockBytes(file: ByteArray, password: String): ByteArray {
         val start = HEADER.size
         if (file.size < start + 44 || !file.copyOf(start).contentEquals(HEADER)) throw BadBackup("This isn't a Trickster backup file.")
         val salt = file.copyOfRange(start, start + 16); val nonce = file.copyOfRange(start + 16, start + 28)
         return try {
-            String(cipher(Cipher.DECRYPT_MODE, password, salt, nonce).doFinal(file, start + 28, file.size - start - 28))
+            cipher(Cipher.DECRYPT_MODE, password, salt, nonce).doFinal(file, start + 28, file.size - start - 28)
         } catch (e: java.security.GeneralSecurityException) {
             throw BadBackup("Wrong password, or the file is damaged.")
         }
