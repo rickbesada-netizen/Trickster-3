@@ -25,7 +25,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var search: EditText
     private var waiting = false
     // The browser closes with a result when a website belongs to another profile.
-    private val browser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+    private val browser: androidx.activity.result.ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val id = r.data?.getStringExtra("profile")
         if (r.resultCode == RESULT_OK && id != null && AppLock.isOpen(this)) open(id, r.data?.getStringExtra("url"), false)
     }
