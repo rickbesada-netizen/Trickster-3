@@ -67,7 +67,8 @@ Trickster 3 combines the user's existing Profile Browser and Trickster 2 feature
 
 ### Stage 1 — Profile Browser parity
 - Windows desktop profile CRUD, rename/group/duplicate/delete and Firefox launching.
-- Android GeckoView multi-profile CRUD, profile switching, tabs and session-related tools.
+- Android GeckoView multi-profile CRUD, profile switching, tabs, private browsing profiles and session-related tools.
+- Windows/macOS profile-level private browsing mode.
 - Persistent per-profile Gecko storage.
 - Tabs, bookmarks, history, saved sessions and downloads.
 - Temporary profiles and safe deletion/reset.
@@ -78,7 +79,8 @@ Trickster 3 combines the user's existing Profile Browser and Trickster 2 feature
 - Initial Windows fingerprint editor and Android device/locale preset selector.
 - Per-profile fingerprint records include device family/model, GPU strings, font list, screen/DPR, CPU/memory metadata, locale, timezone, geolocation and unique canvas/audio seeds.
 - Gecko applies only the currently supported preferences; seeded canvas/audio, OS font substitution, hardware concurrency/device memory and custom timezone/geolocation overrides remain unsupported or diagnostic-only.
-- Proxy manager, authentication, test, bulk assignment and fail-closed checks.
+- Windows/macOS per-profile HTTP proxy authentication through OS credential vault and a temporary Firefox extension; SOCKS4/5 routing and fail-closed proxy checks.
+- Per-profile WebRTC policies on desktop and Android; authenticated SOCKS5, bulk proxy assignment and proxy test UI remain outstanding.
 - Diagnostics and profile health/consistency reports.
 
 ### Stage 3 — Data portability and sync
