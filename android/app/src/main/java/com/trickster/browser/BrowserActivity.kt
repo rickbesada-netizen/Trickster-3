@@ -592,6 +592,7 @@ class BrowserActivity : AppCompatActivity() {
                 "Configured timezone: $expectedTimezone ${if (expectedTimezone == actualTimezone) "✓" else "(not overridden)"}\n" +
                 "$cpuNote\n" +
                 "WebGL preset: $webgl\n" +
+                "Built-in Gecko fingerprint resistance: ${if (fingerprint.optBoolean("resist_fingerprinting", false)) "on" else "off"}\n" +
                 "Hardware cores/memory, font list and canvas/audio seeds are catalogue metadata; GeckoView does not currently apply these overrides.\n\n" +
                 "The browser reports its real device and Gecko engine. A selected preset is not proof of an identical device fingerprint."
             ).setPositiveButton("Done", null).show()
