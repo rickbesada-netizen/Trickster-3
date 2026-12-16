@@ -35,3 +35,27 @@ Initial repository foundation. The Windows launcher and Android app are being bu
 - Keep profile data isolated and make backups explicit.
 - Do not claim a fingerprint property is supported until it is implemented and tested on both platforms.
 - Store secrets (proxy credentials, sync tokens and signing keys) outside source control.
+
+
+## Full product scope
+
+See [the feature parity specification](docs/FEATURE_PARITY.md) for the complete Profile Browser + Trickster 2 requirements, platform support contract and delivery stages.
+
+The shared profile contract lives in `shared/profile.schema.json`. Per-platform support is tracked in `shared/platform-capabilities.json`; values marked partial, diagnostic-only or not implemented must not be presented as working fingerprint controls.
+
+## Windows profile commands
+
+From the `windows/` directory after installing the package dependencies:
+
+```powershell
+python -m pip install -e .
+trickster create "Work profile"
+trickster list
+trickster duplicate PROFILE_ID
+trickster export PROFILE_ID .\profile-export.json
+trickster import .\profile-export.json
+trickster launch PROFILE_ID
+trickster delete PROFILE_ID
+```
+
+JSON export currently includes profile configuration only, not browser cookies or live Firefox databases. Encrypted full-profile backup/restore is a later milestone.
