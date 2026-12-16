@@ -32,7 +32,7 @@ class NativeFirefoxLaunchTests(unittest.TestCase):
                     "hardware": {"hardware_concurrency": 6},
                 },
                 "fingerprint": {"webgl_vendor": "Test GPU", "webgl_renderer": "Test Renderer",
-                    "webrtc_policy": "disable_non_proxied_udp"},
+                    "webrtc_policy": "disable_non_proxied_udp", "resist_fingerprinting": True},
             }
         }
         process = Mock(pid=12345)
@@ -50,6 +50,7 @@ class NativeFirefoxLaunchTests(unittest.TestCase):
         self.assertIn('user_pref("webgl.override-unmasked-vendor", "Test GPU");', user_js)
         self.assertIn('user_pref("dom.maxHardwareConcurrency", 6);', user_js)
         self.assertIn('user_pref("media.peerconnection.ice.proxy_only", true);', user_js)
+        self.assertIn('user_pref("privacy.resistFingerprinting", true);', user_js)
         self.assertNotIn("marionette", user_js.lower())
 
     def test_launch_refuses_invalid_proxy_instead_of_direct_fallback(self):
