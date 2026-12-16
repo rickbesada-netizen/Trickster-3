@@ -16,6 +16,9 @@ The desktop UI displays the token once when the server starts. Keep it private. 
 | GET | `/health` | Health check |
 | GET | `/profiles` | List profile IDs, names, groups and proxy status |
 | GET | `/profiles/{id}` | Read a profile configuration; credential references are omitted |
+| GET | `/tasks` | List in-memory automation tasks |
+| GET | `/tasks/{task_id}` | Read task status and result |
+| POST | `/tasks` | Queue `create_profile`, `duplicate_profile`, `delete_profile` or `launch_profile` actions |
 | POST | `/profiles` | Create a profile from `{"name":"..." }` |
 | POST | `/profiles/{id}/duplicate` | Duplicate a profile; optional JSON `name` |
 | POST | `/profiles/{id}/launch` | Launch normal Firefox and return its process ID |
@@ -34,4 +37,4 @@ curl http://127.0.0.1:8765/profiles \
   -H "Authorization: Bearer YOUR_LOCAL_TOKEN"
 ```
 
-The API does not bind to a LAN address, has no CORS access, and never returns proxy passwords. Profile launches that require authenticated proxy WebDriver handling are not currently supported by the API route.
+Tasks run asynchronously and their status is retained in memory until the app exits. The API does not bind to a LAN address, has no CORS access, and never returns proxy passwords. Profile launches that require authenticated proxy WebDriver handling are not currently supported by the API route.
