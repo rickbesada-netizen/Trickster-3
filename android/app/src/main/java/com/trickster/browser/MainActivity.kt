@@ -209,7 +209,7 @@ class MainActivity : AppCompatActivity() {
 
     /** The first time an account profile opens, you choose whether to copy its website logins from Trickster 2. */
     private fun openFirst(p: Profile) {
-        if (p.cloudId == null || !Cloud.signedIn || p.json.optBoolean("logins_offered")) { open(p.id, null, false); return }
+        if (p.cloudId == null || !Cloud.signedIn || p.json.optBoolean("logins_offered")) { open(p.id, null); return }
         fun go() { attempt { profiles.edit(p.id) { it.put("logins_offered", true) } }; open(p.id, null, false) }
         AlertDialog.Builder(this).setTitle("Copy this profile's logins?")
             .setMessage("Trickster 2 may have saved website logins for ${p.name}.\n\nWebsites will see a new device: Firefox on this phone. Some may ask to verify it's you, or sign the account out. For an important client account, starting signed out is safer.")
