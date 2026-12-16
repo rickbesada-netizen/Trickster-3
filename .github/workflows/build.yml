@@ -73,17 +73,25 @@ jobs:
       contents: write
     concurrency: publish-android
     steps:
-      - name: Check for the signing key
+      - name: Check the signing key
         id: key
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
-          VALUE=$(printf '%s' "$KEYSTORE_BASE64" | grep -oE '[A-Za-z0-9+/]{1000,}={0,2}' | head -n 1 || true)
-          if [ -z "$VALUE" ]; then
-            echo "::warning::Not published. Add the KEYSTORE_BASE64 and KEYSTORE_PASSWORD secrets."; exit 0
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::warning::Not published. Add the SIGNING_KEY secret."; exit 0
           fi
-          printf '%s' "$VALUE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          # Spaces and line breaks picked up while copying are harmless.
+          VALUE=$(printf '%s' "$SIGNING_KEY" | tr -d '[:space:]' | grep -oE 'T3KEY\.[0-9a-f]+\.[A-Za-z0-9+/=]+\.END' || true)
+          if [ -z "$VALUE" ]; then
+            echo "::error::SIGNING_KEY was cut off. It must start with T3KEY and finish with END."; exit 1
+          fi
+          PASS=$(printf '%s' "$VALUE" | cut -d. -f2); export PASS
+          echo "::add-mask::$PASS"
+          printf '%s' "$VALUE" | cut -d. -f3 | base64 -d > "$RUNNER_TEMP/release.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env PASS -alias release > /dev/null \
+            || { echo "::error::SIGNING_KEY is damaged. Paste it again."; exit 1; }
+          printf '%s' "$PASS" > "$RUNNER_TEMP/pass"
           echo "found=true" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         if: steps.key.outputs.found
@@ -92,14 +100,12 @@ jobs:
       - name: Sign and publish
         if: steps.key.outputs.found
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BUILD: ${{ github.run_number }}
         run: |
-          PASS=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '[:space:]'); export PASS
           SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          "$SIGNER" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias release --ks-pass env:PASS \
+          "$SIGNER" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias release --ks-pass "file:$RUNNER_TEMP/pass" \
             --out Trickster-3-Android.apk app-release-unsigned.apk
           echo "{\"build\": $BUILD}" > version.json
           gh release view android >/dev/null 2>&1 || gh release create android --title "Trickster 3 for Android" --notes ""
