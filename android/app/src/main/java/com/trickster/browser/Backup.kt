@@ -17,7 +17,11 @@ object Backup {
 
     private fun cipher(mode: Int, password: String, salt: ByteArray, nonce: ByteArray): Cipher {
         val spec = PBEKeySpec(password.toCharArray(), salt, ROUNDS, 256)
-        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        val key = try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
         return Cipher.getInstance("AES/GCM/NoPadding").apply {
             init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce)); updateAAD(HEADER)
         }
@@ -26,6 +30,7 @@ object Backup {
     fun lock(text: String, password: String): ByteArray = lockBytes(text.toByteArray(), password)
 
     fun lockBytes(data: ByteArray, password: String): ByteArray {
+        require(password.length >= MIN_PASSWORD) { "Use at least $MIN_PASSWORD characters for a backup password." }
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
         return HEADER + salt + nonce + cipher(Cipher.ENCRYPT_MODE, password, salt, nonce).doFinal(data)
