@@ -13,7 +13,7 @@ The source catalogue is Trickster 2's profile_pools.py and device templates. Its
 | iOS reference devices | 9 |
 | Locale / timezone / geolocation presets | 34 |
 
-The catalogue carries GPU vendor/renderer strings, font lists, device models, viewport dimensions, device scale factor, hardware concurrency and memory reference values, plus locale/timezone/geolocation combinations.
+The catalogue carries GPU vendor/renderer strings, font lists, device models, viewport dimensions, device scale factor, hardware concurrency and memory reference values, plus locale/timezone/geolocation combinations. The three original named templates (Windows NVIDIA desktop, Windows Intel laptop and macOS Apple M2 desktop) are also migrated without Chromium user-agent strings or placeholder proxy credentials.
 
 ## Per-profile and per-platform identity
 
