@@ -573,7 +573,7 @@ class BrowserActivity : AppCompatActivity() {
                 "Selected viewport: ${expectedScreen.optInt("width")} × ${expectedScreen.optInt("height")} (device display remains ${d.widthPixels} × ${d.heightPixels})"
             val expectedCores = settings.optJSONObject("hardware")?.optInt("hardware_concurrency", 0) ?: 0
             val actualCores = Runtime.getRuntime().availableProcessors()
-            val cpuNote = if (expectedCores > 0) "CPU threads: browser cap $expectedCores; device has $actualCores available" else "CPU threads: $actualCores available"
+            val cpuNote = if (expectedCores > 0) "CPU threads: configured cap $expectedCores; device has $actualCores available (browser value needs site verification)" else "CPU threads: $actualCores available"
             val webgl = fingerprint.optString("webgl_vendor", "").let { vendor ->
                 if (vendor.isBlank()) "Native WebGL" else "$vendor / ${fingerprint.optString("webgl_renderer")}"
             }
