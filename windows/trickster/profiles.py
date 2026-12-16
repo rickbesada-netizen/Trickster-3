@@ -150,7 +150,8 @@ def duplicate_profile(profile_id: str, new_name: str | None = None) -> dict[str,
         proxy = platform_config.get("settings", {}).get("proxy")
         if proxy:
             proxy["password_ref"] = None
-    duplicate.setdefault("settings", {})["temporary"] = False
+    if duplicate.get("settings", {}).get("temporary"):
+        duplicate["settings"]["temporary"] = False
     # A duplicate starts with fresh per-profile entropy while retaining the
     # selected device family/model. Canvas/audio modes remain native today.
     seed_records = [duplicate.get("fingerprint", {})]
@@ -240,6 +241,7 @@ def import_profile(source: str | Path, new_name: str | None = None, preserve_id:
         proxy = platform_config.get("settings", {}).get("proxy")
         if proxy:
             proxy["password_ref"] = None
-    data.setdefault("settings", {})["temporary"] = False
+    if data.get("settings", {}).get("temporary"):
+        data["settings"]["temporary"] = False
     save_profile(data)
     return data
