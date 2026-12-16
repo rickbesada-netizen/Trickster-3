@@ -477,6 +477,8 @@ class TricksterWindow:
                 platform_settings = profile.get("platform_fingerprints", {}).get(self.platform, {}).get("settings", {})
                 proxy = platform_settings.get("proxy") or profile.get("settings", {}).get("proxy") or {}
                 if proxy.get("password_ref"):
+                    if profile.get("settings", {}).get("temporary"):
+                        raise RuntimeError("Temporary profiles use native Firefox only; remove proxy authentication first.")
                     driver = launch_firefox(profile)
                     driver.get(profile.get("start_url") or "about:blank")
                     self.drivers.append(driver)
@@ -484,6 +486,15 @@ class TricksterWindow:
                 else:
                     process = open_firefox(profile)
                     message = f"{profile['name']} is running in native Firefox (PID {process.pid}); websites do not see WebDriver automation."
+                    if profile.get("settings", {}).get("temporary"):
+                        def cleanup_temp():
+                            process.wait()
+                            try:
+                                delete_profile(profile["id"])
+                                self.root.after(0, lambda: (self.refresh(), self.status.set("Temporary private profile erased.")))
+                            except Exception:
+                                cleanup_temporary_profiles()
+                        threading.Thread(target=cleanup_temp, daemon=True).start()
                 self.root.after(0, lambda: self.status.set(message))
             except Exception as exc:
                 self.root.after(0, lambda: messagebox.showerror("Firefox launch failed", str(exc), parent=self.root))
