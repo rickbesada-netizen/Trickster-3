@@ -1,10 +1,12 @@
 package com.trickster.browser;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.Toast;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 
@@ -14,6 +16,8 @@ import org.mozilla.geckoview.GeckoView;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
     // GeckoRuntime is process-scoped. Do not create/shut it down on every Activity recreation.
@@ -21,6 +25,7 @@ public final class MainActivity extends Activity {
 
     private GeckoSession session;
     private EditText addressBar;
+    private ProfileStore profileStore;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -29,6 +34,7 @@ public final class MainActivity extends Activity {
         if (sharedRuntime == null) {
             sharedRuntime = GeckoRuntime.create(getApplicationContext());
         }
+        profileStore = new ProfileStore(this);
         session = new GeckoSession();
         session.setContentDelegate(new GeckoSession.ContentDelegate() {});
         session.open(sharedRuntime);
@@ -46,6 +52,11 @@ public final class MainActivity extends Activity {
         addressBar.setImeOptions(EditorInfo.IME_ACTION_GO);
         controls.addView(addressBar, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        Button profiles = new Button(this);
+        profiles.setText("Profiles");
+        profiles.setOnClickListener(view -> showProfiles());
+        controls.addView(profiles);
 
         Button go = new Button(this);
         go.setText("Go");
@@ -70,6 +81,52 @@ public final class MainActivity extends Activity {
 
         setContentView(root);
         session.loadUri("https://www.mozilla.org/");
+    }
+
+    private void showProfiles() {
+        List<JSONObject> items = profileStore.list();
+        String[] names = new String[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            names[i] = items.get(i).optString("name", "Profile") + "  •  " + items.get(i).optString("id");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Saved profiles")
+                .setItems(names, (dialog, which) -> {
+                    JSONObject chosen = items.get(which);
+                    new AlertDialog.Builder(this)
+                            .setTitle(chosen.optString("name"))
+                            .setItems(new String[]{"Duplicate", "Delete"}, (d, action) -> {
+                                try {
+                                    if (action == 0) profileStore.duplicate(chosen.optString("id"));
+                                    else profileStore.delete(chosen.optString("id"));
+                                    Toast.makeText(this, action == 0 ? "Profile duplicated" : "Profile deleted",
+                                            Toast.LENGTH_SHORT).show();
+                                } catch (Exception e) {
+                                    Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                                }
+                            }).show();
+                })
+                .setPositiveButton("Create", (dialog, which) -> createProfilePrompt())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void createProfilePrompt() {
+        EditText name = new EditText(this);
+        name.setHint("Profile name");
+        new AlertDialog.Builder(this)
+                .setTitle("Create profile")
+                .setView(name)
+                .setPositiveButton("Create", (dialog, which) -> {
+                    try {
+                        profileStore.create(name.getText().toString());
+                        Toast.makeText(this, "Profile created", Toast.LENGTH_SHORT).show();
+                    } catch (Exception e) {
+                        Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void navigate() {
