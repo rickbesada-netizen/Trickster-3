@@ -5,6 +5,7 @@ import json
 import sys
 
 from .launcher import launch_firefox, open_firefox
+from .api_server import start_api_server
 from .profiles import (
     create_profile, delete_profile, duplicate_profile, export_profile,
     import_profile, list_profiles, load_profile,
@@ -21,6 +22,7 @@ def main() -> int:
 
     commands.add_parser("list", help="List saved profiles")
     commands.add_parser("gui", help="Open the Trickster desktop interface")
+    commands.add_parser("api", help="Start the token-protected local automation API")
 
     launch = commands.add_parser("launch", help="Launch Firefox using a saved profile")
     launch.add_argument("profile_id")
@@ -48,6 +50,15 @@ def main() -> int:
             print(json.dumps(create_profile(args.name, args.id), indent=2))
         elif args.command == "list":
             print(json.dumps(list_profiles(), indent=2))
+        elif args.command == "api":
+            server, token = start_api_server()
+            print("Trickster 3 local API listening at http://127.0.0.1:8765")
+            print("Authorization: Bearer " + token)
+            print("Keep this token private. Press Ctrl+C to stop the API.")
+            try:
+                input()
+            finally:
+                server.shutdown(); server.server_close()
         elif args.command == "launch":
             profile = load_profile(args.profile_id)
             print(f"Launching Firefox profile: {profile['name']}")
