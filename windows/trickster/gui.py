@@ -393,7 +393,8 @@ class TricksterWindow:
         self.status.set(f"Launching {profile['name']}…")
         def run():
             try:
-                proxy = profile.get("settings", {}).get("proxy") or {}
+                platform_settings = profile.get("platform_fingerprints", {}).get(self.platform, {}).get("settings", {})
+                proxy = platform_settings.get("proxy") or profile.get("settings", {}).get("proxy") or {}
                 if proxy.get("password_ref"):
                     driver = launch_firefox(profile)
                     driver.get("about:blank")
