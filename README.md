@@ -19,10 +19,10 @@ Using Gecko on both platforms aligns the browser engine family. It does **not** 
 
 ## Current status
 
-- Windows: persistent Firefox profile directories, profile CRUD, a Tkinter desktop manager, Firefox launcher and an initial per-profile fingerprint editor using the migrated Windows GPU/device catalogue.
-- Android: GeckoView multi-profile browser with isolated storage, optional proxy, tabs, downloads, saved passwords, app lock, privacy controls, encrypted backup and in-app updates. It includes an initial per-profile Android phone/tablet and locale selector; Gecko applies locale, viewport mode and WebGL preferences where supported. Hardware values, fonts, timezone, geolocation and canvas/audio seeds are not fully overridden.
-- Shared profiles store separate Windows, Android, macOS and iOS-reference fingerprint configurations. macOS is catalogue-only until a native macOS build exists; iOS cannot run the Gecko engine. Not yet tested across devices.
-- Automated Windows tests and Android debug APK builds run through GitHub Actions. Signed Android builds are published under the `android` release. There is no Windows installer yet.
+- Windows: persistent Firefox profile directories, CRUD/rename/group/duplicate/delete, profile fingerprint selection, per-profile proxy configuration, live runtime diagnostics, JSON configuration import/export and password-encrypted full-profile backup/restore. A PyInstaller desktop build and Inno Setup installer are now built by CI; the latest installer artifact still needs a successful run.
+- Android: GeckoView multi-profile browser with isolated storage, optional proxy, tabs, downloads, saved passwords, app lock, privacy controls, encrypted bookmarks/tab-set backup and in-app updates. It includes an Android phone/tablet and locale selector plus a live device/fingerprint diagnostics screen. Gecko applies locale, viewport mode and WebGL preferences where supported. Hardware values, fonts, timezone, geolocation and canvas/audio seeds are not fully overridden.
+- Shared profiles store separate Windows, Android, macOS and iOS-reference fingerprint configurations. A native macOS Firefox manager and DMG build have been added to CI; iOS cannot run the Gecko engine. Cross-device runtime verification remains outstanding.
+- Windows installer, macOS DMG and Android APK build pipelines run through GitHub Actions. Windows/macOS packages are unsigned; Android release signing still depends on the repository signing secret.
 
 ## Windows quick start
 
@@ -61,4 +61,4 @@ trickster launch PROFILE_ID
 trickster delete PROFILE_ID
 ```
 
-JSON export currently includes profile configuration only, not browser cookies or live Firefox databases. Encrypted full-profile backup/restore is a later milestone.
+JSON export includes profile configuration only. Use the encrypted `.t3backup` option in the desktop manager to back up the complete local profile folder and Firefox data.
