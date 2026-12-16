@@ -92,6 +92,6 @@ def collect_diagnostics(profile: dict[str, Any]) -> dict[str, Any]:
                 observed = actual.get(actual_key)
                 checks.append({"property": label, "expected": expected, "actual": observed, "status": "diagnostic_only"})
 
-        return {"profile": profile.get("name"), "actual": actual, "checks": checks}
+        return {"profile": profile.get("name"), "actual": actual, "checks": checks, "probe_note": "This diagnostic probe is launched through Selenium, so navigator.webdriver may be true here. Normal desktop browsing launches Firefox directly without WebDriver."}
     finally:
         driver.quit()
