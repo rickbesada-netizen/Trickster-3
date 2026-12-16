@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -129,7 +130,7 @@ def _find_firefox() -> str:
             Path(os.environ.get("PROGRAMFILES(X86)", "C:/Program Files (x86)")) / "Mozilla Firefox" / "firefox.exe",
             Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Mozilla Firefox" / "firefox.exe",
         ]
-    elif os.sys.platform == "darwin":
+    elif sys.platform == "darwin":
         candidates = [Path("/Applications/Firefox.app/Contents/MacOS/firefox")]
     else:
         candidates = [Path("/usr/bin/firefox"), Path("/usr/lib/firefox/firefox")]
