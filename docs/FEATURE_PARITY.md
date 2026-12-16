@@ -29,7 +29,7 @@ Trickster 3 combines the user's existing Profile Browser and Trickster 2 feature
 
 ## Trickster 2 functionality to carry forward
 
-- Fingerprint device catalogue and realistic device presets/templates.
+- Fingerprint device catalogue and realistic device presets/templates (migrated into `shared/device-catalogue.json`; 44 Windows GPU entries, 11 macOS GPU entries, 20 Android phone entries, 5 Android tablet entries, 9 iOS reference entries and 34 locale entries).
 - Profile-specific user agent, browser identity, locale/language, timezone and geolocation.
 - Screen dimensions, viewport, device scale factor, touch/mobile flags and hardware concurrency/device-memory settings.
 - WebGL vendor/renderer, canvas and audio diagnostics/configuration, font inventory and WebRTC leak controls, subject to engine/platform capability.
@@ -59,6 +59,7 @@ Trickster 3 combines the user's existing Profile Browser and Trickster 2 feature
 ## Delivery stages
 
 ### Stage 0 — Foundation (in progress)
+- Trickster 2 device catalogue imported and shared across Windows and Android builds.
 - Shared profile schema and capability reporting.
 - Windows Firefox launcher with persistent per-profile Firefox directories.
 - Android GeckoView shell plus persistent profile catalogue (create, list, duplicate, delete); runtime data isolation remains outstanding.
@@ -72,8 +73,10 @@ Trickster 3 combines the user's existing Profile Browser and Trickster 2 feature
 - Permissions, tracker protection and privacy dashboard.
 
 ### Stage 2 — Trickster fingerprint and proxy parity
-- Shared device catalogue and templates.
-- Fingerprint editor with per-setting capability state.
+- Shared device catalogue transferred from Trickster 2 and bundled for Windows and Android.
+- Initial Windows fingerprint editor and Android device/locale preset selector.
+- Per-profile fingerprint records include device family/model, GPU strings, font list, screen/DPR, CPU/memory metadata, locale, timezone, geolocation and unique canvas/audio seeds.
+- Gecko applies only the currently supported preferences; seeded canvas/audio, OS font substitution, hardware concurrency/device memory and custom timezone/geolocation overrides remain unsupported or diagnostic-only.
 - Proxy manager, authentication, test, bulk assignment and fail-closed checks.
 - Diagnostics and profile health/consistency reports.
 
