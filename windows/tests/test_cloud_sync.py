@@ -50,12 +50,15 @@ class CloudProfileImportTests(unittest.TestCase):
         self.assertEqual(result["added"], 0)
         self.assertFalse((self.root / identifier).exists())
 
-    def test_proxy_parser_rejects_unknown_schemes(self):
-        self.assertIsNone(self.client._proxy({"server": "socks4://proxy.example:1080"}))
+    def test_proxy_parser_supports_gecko_protocols_and_rejects_unknown(self):
+        socks4 = self.client._proxy({"server": "socks4://proxy.example:1080"})
+        self.assertEqual(socks4["type"], "socks4")
         proxy = self.client._proxy({"server": "socks5://proxy.example:1080"})
         self.assertEqual(proxy["type"], "socks5")
         self.assertEqual(proxy["host"], "proxy.example")
         self.assertEqual(proxy["port"], 1080)
+        with self.assertRaisesRegex(Exception, "Unsupported proxy protocol"):
+            self.client._proxy({"server": "wireguard://proxy.example:1080"})
 
 
 if __name__ == "__main__":
