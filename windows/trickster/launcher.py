@@ -15,7 +15,7 @@ from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
 from .credentials import get_proxy_password
-from .profiles import profile_path
+from .profiles import TEMP_PROFILE_ROOT, profile_path
 
 
 def _proxy_auth_extension(profile_id: str, username: str, password: str) -> Path:
@@ -49,7 +49,11 @@ def _proxy_auth_extension(profile_id: str, username: str, password: str) -> Path
 
 def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = None):
     folder = profile_path(str(profile["id"]))
-    data_dir = folder / "firefox-data"
+    if profile.get("settings", {}).get("temporary"):
+        data_dir = TEMP_PROFILE_ROOT / str(profile["id"])
+        profile["_runtime_data_dir"] = str(data_dir)
+    else:
+        data_dir = folder / "firefox-data"
     data_dir.mkdir(parents=True, exist_ok=True)
 
     platform_name = "windows" if os.name == "nt" else "macos"
