@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 
-from .launcher import launch_firefox
+from .launcher import launch_firefox, open_firefox
 from .profiles import (
     create_profile, delete_profile, duplicate_profile, export_profile,
     import_profile, list_profiles, load_profile,
@@ -51,13 +51,19 @@ def main() -> int:
         elif args.command == "launch":
             profile = load_profile(args.profile_id)
             print(f"Launching Firefox profile: {profile['name']}")
-            driver = launch_firefox(profile, args.firefox)
-            print("Firefox is running. Press Enter here to close this session.")
-            try:
-                driver.get("about:blank")
-                input()
-            finally:
-                driver.quit()
+            proxy = profile.get("platform_fingerprints", {}).get("windows", {}).get("settings", {}).get("proxy") or profile.get("settings", {}).get("proxy") or {}
+            if proxy.get("password_ref"):
+                driver = launch_firefox(profile, args.firefox)
+                print("Firefox is running with authenticated proxy support. Press Enter to close this session.")
+                try:
+                    driver.get("about:blank")
+                    input()
+                finally:
+                    driver.quit()
+            else:
+                process = open_firefox(profile, args.firefox)
+                print(f"Firefox is running as a normal desktop process (PID {process.pid}).")
+                process.wait()
         elif args.command == "duplicate":
             print(json.dumps(duplicate_profile(args.profile_id, args.name), indent=2))
         elif args.command == "delete":
