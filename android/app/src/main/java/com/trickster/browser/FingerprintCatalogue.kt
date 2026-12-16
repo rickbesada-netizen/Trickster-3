@@ -74,6 +74,7 @@ object FingerprintCatalogue {
                 // GeckoView uses its native canvas/audio output until an engine-level implementation is verified.
                 .put("canvas_mode", "native")
                 .put("audio_mode", "native")
+                .put("webrtc_policy", profile.optJSONObject("fingerprint")?.optString("webrtc_policy", "default") ?: "default")
         }
     }
 }
