@@ -451,7 +451,12 @@ class MainActivity : AppCompatActivity() {
             }.setNegativeButton("Cancel", null).show()
     }
 
-    private fun create() = ask("New profile", "Name", "") { profiles.create(it) }
+    /** New Android profiles should enter the device/locale setup immediately after naming. */
+    private fun create() = ask("New profile", "Name", "") { name ->
+        val profile = profiles.create(name)
+        reload()
+        fingerprintDialog(profile)
+    }
 
     private fun createTemporary() {
         attempt {
