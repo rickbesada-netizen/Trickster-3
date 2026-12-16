@@ -33,6 +33,18 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
     if settings.get("private_browsing"):
         options.set_preference("browser.privatebrowsing.autostart", True)
 
+    privacy = profile.get("privacy", {})
+    options.set_preference("privacy.trackingprotection.enabled", bool(privacy.get("block_trackers", True)))
+    if privacy.get("block_third_party_cookies", True):
+        options.set_preference("network.cookie.cookieBehavior", 1)
+    if privacy.get("block_mixed_content", True):
+        options.set_preference("security.mixed_content.block_active_content", True)
+
+    fingerprint = profile.get("fingerprint", {})
+    if fingerprint.get("webrtc_policy") == "disable_non_proxied_udp":
+        options.set_preference("media.peerconnection.ice.proxy_only", True)
+        options.set_preference("media.peerconnection.ice.no_host", True)
+
     proxy = settings.get("proxy")
     if proxy:
         proxy_type = proxy.get("type", "http").lower()
@@ -49,6 +61,8 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
             options.set_preference("network.proxy.socks", host)
             options.set_preference("network.proxy.socks_port", port)
             options.set_preference("network.proxy.socks_version", 5 if proxy_type == "socks5" else 4)
+            if proxy_type == "socks5":
+                options.set_preference("network.proxy.socks_remote_dns", True)
         options.set_preference("network.proxy.no_proxies_on", "")
 
     screen = settings.get("screen", {})
