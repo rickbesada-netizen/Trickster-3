@@ -1,43 +1,316 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://trickster.invalid/schemas/profile-v1.json",
-  "title": "Trickster 3 browser profile",
+  "$id": "https://trickster.invalid/schemas/profile-v2.json",
+  "title": "Trickster 3 shared Gecko profile",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "id", "name", "engine", "created_at", "settings"],
+  "required": [
+    "schema_version",
+    "id",
+    "name",
+    "engine",
+    "created_at",
+    "settings",
+    "privacy",
+    "fingerprint"
+  ],
   "properties": {
-    "schema_version": { "const": 1 },
-    "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
-    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
-    "engine": { "const": "gecko" },
-    "created_at": { "type": "string", "format": "date-time" },
+    "schema_version": {
+      "const": 2
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[a-zA-Z0-9_-]+$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "group": {
+      "type": "string",
+      "default": "General",
+      "maxLength": 80
+    },
+    "engine": {
+      "const": "gecko"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "template_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "settings": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "user_agent": { "type": ["string", "null"] },
-        "accept_languages": { "type": "string", "default": "en-US,en" },
-        "proxy": {
-          "type": ["object", "null"],
+        "user_agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "accept_languages": {
+          "type": "string",
+          "default": "en-US,en"
+        },
+        "locale": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timezone_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "geolocation": {
+          "type": [
+            "object",
+            "null"
+          ],
           "additionalProperties": false,
-          "required": ["type", "host", "port"],
+          "required": [
+            "latitude",
+            "longitude"
+          ],
           "properties": {
-            "type": { "enum": ["http", "ssl", "socks4", "socks5"] },
-            "host": { "type": "string", "minLength": 1 },
-            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-            "username": { "type": ["string", "null"] },
-            "password_ref": { "type": ["string", "null"], "description": "Reference to a secret in the OS credential store; never store the password here." }
+            "latitude": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "longitude": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "accuracy_m": {
+              "type": "number",
+              "minimum": 0
+            }
           }
         },
-        "window": {
+        "screen": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "width": { "type": "integer", "minimum": 320, "maximum": 7680 },
-            "height": { "type": "integer", "minimum": 320, "maximum": 4320 }
+            "width": {
+              "type": "integer",
+              "minimum": 320,
+              "maximum": 7680
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 320,
+              "maximum": 4320
+            },
+            "device_scale_factor": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 5
+            },
+            "touch": {
+              "type": "boolean"
+            },
+            "mobile": {
+              "type": "boolean"
+            }
           }
         },
-        "private_browsing": { "type": "boolean", "default": false }
+        "hardware": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "hardware_concurrency": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
+            "device_memory_gb": {
+              "type": "number",
+              "minimum": 0.25,
+              "maximum": 1024
+            }
+          }
+        },
+        "proxy": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "host",
+            "port"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "http",
+                "https",
+                "socks4",
+                "socks5"
+              ]
+            },
+            "host": {
+              "type": "string",
+              "minLength": 1
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "username": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "password_ref": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "OS credential-store reference; never store proxy passwords in profile JSON."
+            }
+          }
+        },
+        "private_browsing": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "fingerprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "device_preset_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "webgl_vendor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "webgl_renderer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "font_profile_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "canvas_mode": {
+          "enum": [
+            "native",
+            "diagnostic",
+            "seeded_noise"
+          ]
+        },
+        "audio_mode": {
+          "enum": [
+            "native",
+            "diagnostic",
+            "seeded_noise"
+          ]
+        },
+        "webrtc_policy": {
+          "enum": [
+            "default",
+            "disable_non_proxied_udp",
+            "disable"
+          ]
+        }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "block_trackers": {
+          "type": "boolean",
+          "default": true
+        },
+        "block_third_party_cookies": {
+          "type": "boolean",
+          "default": true
+        },
+        "block_mixed_content": {
+          "type": "boolean",
+          "default": true
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "camera": {
+              "type": "boolean",
+              "default": false
+            },
+            "microphone": {
+              "type": "boolean",
+              "default": false
+            },
+            "location": {
+              "type": "boolean",
+              "default": false
+            },
+            "notifications": {
+              "type": "boolean",
+              "default": false
+            },
+            "clipboard": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        }
+      }
+    },
+    "sync": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_synced_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
       }
     }
   }
