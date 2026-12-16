@@ -5,7 +5,8 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 from .launcher import launch_firefox
-from .profiles import create_profile, delete_profile, duplicate_profile, list_profiles, load_profile
+from .profiles import create_profile, delete_profile, duplicate_profile, list_profiles, load_profile, save_profile
+from .fingerprints import apply_device_preset, available_locales, available_presets
 
 
 class TricksterWindow:
@@ -39,6 +40,7 @@ class TricksterWindow:
             ("Create", self.create),
             ("Duplicate", self.duplicate),
             ("Delete", self.delete),
+            ("Fingerprint", self.fingerprint),
             ("Launch Firefox", self.launch),
             ("Refresh", self.refresh),
         ):
