@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "engine_family": "gecko",
+  "platforms": {
+    "windows": {
+      "runtime": "Mozilla Firefox desktop",
+      "status": "foundation",
+      "capabilities": {
+        "isolated_profiles": "implemented_foundation",
+        "proxy_basic": "implemented_foundation",
+        "proxy_auth": "not_implemented",
+        "user_agent": "partial",
+        "locale": "partial",
+        "timezone": "not_implemented",
+        "geolocation": "not_implemented",
+        "screen_and_dpr": "partial",
+        "hardware_concurrency": "not_implemented",
+        "device_memory": "not_implemented",
+        "webgl": "diagnostic_only",
+        "canvas": "diagnostic_only",
+        "audio": "diagnostic_only",
+        "font_inventory": "not_implemented",
+        "webrtc_policy": "not_implemented",
+        "extensions": "not_implemented",
+        "automation": "foundation"
+      }
+    },
+    "android": {
+      "runtime": "Mozilla GeckoView",
+      "status": "foundation",
+      "capabilities": {
+        "isolated_profiles": "not_implemented",
+        "proxy_basic": "not_implemented",
+        "proxy_auth": "not_implemented",
+        "user_agent": "not_implemented",
+        "locale": "not_implemented",
+        "timezone": "not_implemented",
+        "geolocation": "not_implemented",
+        "screen_and_dpr": "diagnostic_only",
+        "hardware_concurrency": "diagnostic_only",
+        "device_memory": "diagnostic_only",
+        "webgl": "diagnostic_only",
+        "canvas": "diagnostic_only",
+        "audio": "diagnostic_only",
+        "font_inventory": "diagnostic_only",
+        "webrtc_policy": "not_implemented",
+        "extensions": "not_implemented",
+        "automation": "not_implemented"
+      }
+    }
+  },
+  "status_definitions": {
+    "implemented": "Implemented and verified on this platform.",
+    "implemented_foundation": "Basic implementation exists; not full product parity.",
+    "partial": "Only some settings are applied; test coverage incomplete.",
+    "diagnostic_only": "Can be inspected, but is not modified.",
+    "not_implemented": "Not yet implemented."
+  }
+}
