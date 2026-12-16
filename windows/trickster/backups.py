@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.fernet import Fernet, InvalidToken
 
+from .credentials import get_proxy_password, set_proxy_password
 from .profiles import PROFILE_ROOT, load_profile, profile_path, validate_profile, now_iso
 
 MAGIC = b"T3BACKUP1"
@@ -40,6 +41,11 @@ def create_backup(profile_id: str, destination: str | Path, password: str) -> Pa
         for item in folder.rglob("*"):
             if item.is_file() and item.name not in {"SingletonLock", "parent.lock", ".parentlock"}:
                 archive.write(item, item.relative_to(folder).as_posix())
+        proxy = load_profile(profile_id).get("settings", {}).get("proxy") or {}
+        if proxy.get("password_ref"):
+            secret = get_proxy_password(profile_id)
+            if secret:
+                archive.writestr("proxy-password.txt", secret)
     salt = secrets.token_bytes(16)
     encrypted = MAGIC + salt + _fernet(password, salt).encrypt(memory.getvalue())
     target = Path(destination)
@@ -66,6 +72,7 @@ def restore_backup(source: str | Path, password: str, new_name: str | None = Non
         if profile_file is None:
             raise ValueError("The backup does not contain a profile configuration.")
         data = json.loads(archive.read(profile_file).decode("utf-8"))
+        proxy_password = archive.read("proxy-password.txt").decode("utf-8") if "proxy-password.txt" in names else None
         validate_profile(data)
         original_id = data["id"]
         restored_id = secrets.token_hex(6)
@@ -75,6 +82,10 @@ def restore_backup(source: str | Path, password: str, new_name: str | None = Non
         data["created_at"] = now_iso()
         data["updated_at"] = data["created_at"]
         data["sync"] = {"enabled": False, "revision": 0, "last_synced_at": None}
+        for key in ("cloud_id", "cloud_stamp", "proxy_auth_status"):
+            data.pop(key, None)
+        if data.get("settings", {}).get("proxy"):
+            data["settings"]["proxy"]["password_ref"] = restored_id if proxy_password else None
         validate_profile(data)
 
         PROFILE_ROOT.mkdir(parents=True, exist_ok=True)
@@ -91,6 +102,8 @@ def restore_backup(source: str | Path, password: str, new_name: str | None = Non
             if destination.exists():
                 raise FileExistsError("The new profile ID already exists; try restoring again.")
             staging.replace(destination)
+            if proxy_password:
+                set_proxy_password(restored_id, proxy_password)
         except Exception:
             shutil.rmtree(staging, ignore_errors=True)
             raise
