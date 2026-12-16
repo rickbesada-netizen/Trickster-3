@@ -406,6 +406,69 @@
           "format": "date-time"
         }
       }
+    },
+    "platform_fingerprints": {
+      "type": "object",
+      "description": "Independent per-platform fingerprint configuration. A synced profile can have a different device identity on each Gecko platform.",
+      "additionalProperties": false,
+      "properties": {
+        "windows": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "settings": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "fingerprint": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "macos": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "settings": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "fingerprint": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "android": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "settings": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "fingerprint": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "ios": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "settings": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "fingerprint": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      }
     }
   }
 }
