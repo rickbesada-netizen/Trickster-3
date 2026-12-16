@@ -219,7 +219,7 @@ class CloudSync:
     def _portable_profile(profile: dict[str, Any]) -> dict[str, Any]:
         """Keep all platform fingerprints while removing device-local secret references."""
         data = json.loads(json.dumps(profile))
-        for key in ("cloud_stamp", "proxy_auth_status", "last_opened", "number", "cloud_id", "cloud_sync"):
+        for key in ("cloud_stamp", "proxy_auth_status", "last_opened", "number", "cloud_id", "cloud_sync", "updated_at"):
             data.pop(key, None)
         proxy = data.get("settings", {}).get("proxy")
         if isinstance(proxy, dict):
