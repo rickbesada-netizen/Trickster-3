@@ -1,0 +1,1114 @@
+{
+  "schema_version": 1,
+  "source": "Trickster 2 profile_pools.py",
+  "engine_note": "Hardware reference presets migrated from Trickster 2. Chromium user-agent strings were deliberately excluded; Trickster 3 must use Gecko/Firefox defaults or a version-matched Gecko UA.",
+  "platforms": {
+    "windows": {
+      "label": "Windows",
+      "kind": "desktop",
+      "fonts": [
+        "Arial",
+        "Calibri",
+        "Cambria",
+        "Segoe UI",
+        "Times New Roman",
+        "Verdana",
+        "Consolas"
+      ],
+      "gpus": [
+        {
+          "label": "NVIDIA GeForce GTX 1050 Ti",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1050 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce GTX 1650",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce GTX 1660",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce GTX 1660 Super",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 2060",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 2060 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 2070",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 2070 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 3050",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 3060",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 3060 Ti",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 3070",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 3080",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 3090",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3090 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 4060",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 4060 Ti",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 4070",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 4070 Ti",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 4080",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 4090",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "Intel UHD Graphics 620",
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "Intel UHD Graphics 630",
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "Intel UHD Graphics 730",
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 730 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "Intel UHD Graphics 770",
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 770 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "Intel Iris Xe Graphics",
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "Intel Arc A380",
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) Arc(TM) A380 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "Intel Arc A750",
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) Arc(TM) A750 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "Intel Arc A770",
+          "vendor": "Google Inc. (Intel)",
+          "renderer": "ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon RX 570",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon RX 570 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon RX 580",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon RX 580 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon RX 5700 XT",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon RX 5700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon RX 6600",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon RX 6600 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon RX 6700 XT",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon RX 6700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon RX 6800 XT",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon RX 6800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon RX 7600",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon RX 7600 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon RX 7800 XT",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon RX 7800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon Vega 8 (integrated)",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon(TM) Vega 8 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon 680M (integrated)",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon(TM) 680M Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "AMD Radeon 780M (integrated)",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon(TM) 780M Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 4070 SUPER",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 4080 SUPER",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 5070",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Direct3D12 vs_6_0 ps_6_0, D3D12)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 5070 Ti",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Direct3D12 vs_6_0 ps_6_0, D3D12)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 5080",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5080 Direct3D12 vs_6_0 ps_6_0, D3D12)"
+        },
+        {
+          "label": "NVIDIA GeForce RTX 5090",
+          "vendor": "Google Inc. (NVIDIA)",
+          "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5090 Direct3D12 vs_6_0 ps_6_0, D3D12)"
+        },
+        {
+          "label": "AMD Radeon RX 9070 XT",
+          "vendor": "Google Inc. (AMD)",
+          "renderer": "ANGLE (AMD, AMD Radeon RX 9070 XT Direct3D12 vs_6_0 ps_6_0, D3D12)"
+        }
+      ]
+    },
+    "macos": {
+      "label": "macOS",
+      "kind": "desktop",
+      "fonts": [
+        "Helvetica Neue",
+        "Arial",
+        "Times New Roman",
+        "SF Pro",
+        "Menlo",
+        "Courier New"
+      ],
+      "gpus": [
+        {
+          "label": "Apple M1",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+        },
+        {
+          "label": "Apple M1 Pro",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)"
+        },
+        {
+          "label": "Apple M1 Max",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)"
+        },
+        {
+          "label": "Apple M2",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+        },
+        {
+          "label": "Apple M2 Pro",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)"
+        },
+        {
+          "label": "Apple M2 Max",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Max, Unspecified Version)"
+        },
+        {
+          "label": "Apple M3",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)"
+        },
+        {
+          "label": "Apple M3 Pro",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)"
+        },
+        {
+          "label": "Apple M3 Max",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Max, Unspecified Version)"
+        },
+        {
+          "label": "Apple M4",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)"
+        },
+        {
+          "label": "Apple M4 Pro",
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)"
+        }
+      ]
+    },
+    "android": {
+      "label": "Android",
+      "kind": "mobile",
+      "fonts": [
+        "Roboto",
+        "Noto Sans",
+        "Droid Sans",
+        "Droid Sans Mono",
+        "Noto Color Emoji"
+      ],
+      "phones": [
+        {
+          "label": "Google Pixel 6",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 660, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 412,
+            "height": 915
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 8,
+          "device_scale_factor": 2.625
+        },
+        {
+          "label": "Google Pixel 7",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 730, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 412,
+            "height": 915
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 8,
+          "device_scale_factor": 2.625
+        },
+        {
+          "label": "Google Pixel 8 Pro",
+          "gpu_vendor": "Google",
+          "gpu_renderer": "ANGLE (Google, Mali-G715-Immortalis MC10, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 448,
+            "height": 998
+          },
+          "hardware_concurrency": 9,
+          "device_memory": 12,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "Samsung Galaxy S22",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 730, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 360,
+            "height": 780
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 8,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "Samsung Galaxy S23",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 740, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 360,
+            "height": 780
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 8,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "Samsung Galaxy S24 Ultra",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 412,
+            "height": 883
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 12,
+          "device_scale_factor": 3.5
+        },
+        {
+          "label": "Samsung Galaxy A54",
+          "gpu_vendor": "ARM",
+          "gpu_renderer": "ANGLE (ARM, Mali-G68 MC4, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 393,
+            "height": 851
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 6,
+          "device_scale_factor": 2.75
+        },
+        {
+          "label": "OnePlus 11",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 740, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 412,
+            "height": 919
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 16,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "Xiaomi 13",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 740, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 412,
+            "height": 915
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 8,
+          "device_scale_factor": 2.875
+        },
+        {
+          "label": "Motorola Edge 40",
+          "gpu_vendor": "MediaTek",
+          "gpu_renderer": "ANGLE (ARM, Mali-G68 MC4, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 412,
+            "height": 919
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 8,
+          "device_scale_factor": 2.625
+        },
+        {
+          "label": "Google Pixel 9",
+          "gpu_vendor": "Google",
+          "gpu_renderer": "ANGLE (Google, Mali-G715, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 412,
+            "height": 915
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 12,
+          "device_scale_factor": 2.625
+        },
+        {
+          "label": "Google Pixel 9 Pro",
+          "gpu_vendor": "Google",
+          "gpu_renderer": "ANGLE (Google, Mali-G715, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 448,
+            "height": 998
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 16,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "Google Pixel 9 Pro XL",
+          "gpu_vendor": "Google",
+          "gpu_renderer": "ANGLE (Google, Mali-G715, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 448,
+            "height": 998
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 16,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "Google Pixel 10",
+          "gpu_vendor": "Google",
+          "gpu_renderer": "ANGLE (Google, Mali-G715, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 412,
+            "height": 915
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 12,
+          "device_scale_factor": 2.625
+        },
+        {
+          "label": "Samsung Galaxy S25",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 830, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 360,
+            "height": 780
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 12,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "Samsung Galaxy S25 Ultra",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 830, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 412,
+            "height": 883
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 12,
+          "device_scale_factor": 3.5
+        },
+        {
+          "label": "Samsung Galaxy Z Flip6",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 360,
+            "height": 748
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 12,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "Samsung Galaxy Z Fold6",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 673,
+            "height": 841
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 12,
+          "device_scale_factor": 2
+        },
+        {
+          "label": "OnePlus 12",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 412,
+            "height": 919
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 16,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "Xiaomi 14",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 393,
+            "height": 873
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 12,
+          "device_scale_factor": 3
+        }
+      ],
+      "tablets": [
+        {
+          "label": "Samsung Galaxy Tab S8",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 730, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 800,
+            "height": 1280
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 8,
+          "device_scale_factor": 2
+        },
+        {
+          "label": "Samsung Galaxy Tab S9",
+          "gpu_vendor": "Qualcomm",
+          "gpu_renderer": "ANGLE (Qualcomm, Adreno (TM) 740, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 800,
+            "height": 1280
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 8,
+          "device_scale_factor": 2
+        },
+        {
+          "label": "Lenovo Tab P11",
+          "gpu_vendor": "MediaTek",
+          "gpu_renderer": "ANGLE (ARM, Mali-G57 MC3, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 800,
+            "height": 1266
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 6,
+          "device_scale_factor": 1.5
+        },
+        {
+          "label": "Google Pixel Tablet",
+          "gpu_vendor": "Google",
+          "gpu_renderer": "ANGLE (Google, Mali-G710, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 1600,
+            "height": 2560
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 8,
+          "device_scale_factor": 2
+        },
+        {
+          "label": "Samsung Galaxy Tab S10 Ultra",
+          "gpu_vendor": "ARM",
+          "gpu_renderer": "ANGLE (ARM, Mali-G720, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 1848,
+            "height": 2960
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 12,
+          "device_scale_factor": 2
+        }
+      ]
+    },
+    "ios": {
+      "label": "iOS",
+      "kind": "mobile",
+      "support": "unsupported_gecko_engine",
+      "fonts": [
+        "Helvetica Neue",
+        "San Francisco",
+        "Times New Roman",
+        "Courier New",
+        "Arial"
+      ],
+      "phones": [
+        {
+          "label": "iPhone 13 (weak spoof)",
+          "gpu_vendor": "Apple",
+          "gpu_renderer": "ANGLE (Apple, Apple A15 GPU, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "hardware_concurrency": 6,
+          "device_memory": 4,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "iPhone 14 (weak spoof)",
+          "gpu_vendor": "Apple",
+          "gpu_renderer": "ANGLE (Apple, Apple A15 GPU, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "hardware_concurrency": 6,
+          "device_memory": 6,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "iPhone 15 (weak spoof)",
+          "gpu_vendor": "Apple",
+          "gpu_renderer": "ANGLE (Apple, Apple A16 GPU, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 393,
+            "height": 852
+          },
+          "hardware_concurrency": 6,
+          "device_memory": 6,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "iPhone 15 Pro (weak spoof)",
+          "gpu_vendor": "Apple",
+          "gpu_renderer": "ANGLE (Apple, Apple A17 Pro GPU, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 393,
+            "height": 852
+          },
+          "hardware_concurrency": 6,
+          "device_memory": 8,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "iPhone 16 (weak spoof)",
+          "gpu_vendor": "Apple",
+          "gpu_renderer": "ANGLE (Apple, Apple A18 GPU, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 393,
+            "height": 852
+          },
+          "hardware_concurrency": 6,
+          "device_memory": 8,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "iPhone 16 Pro (weak spoof)",
+          "gpu_vendor": "Apple",
+          "gpu_renderer": "ANGLE (Apple, Apple A18 Pro GPU, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 402,
+            "height": 874
+          },
+          "hardware_concurrency": 6,
+          "device_memory": 8,
+          "device_scale_factor": 3
+        },
+        {
+          "label": "iPhone 17 (weak spoof)",
+          "gpu_vendor": "Apple",
+          "gpu_renderer": "ANGLE (Apple, Apple A19 GPU, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 402,
+            "height": 874
+          },
+          "hardware_concurrency": 6,
+          "device_memory": 8,
+          "device_scale_factor": 3
+        }
+      ],
+      "tablets": [
+        {
+          "label": "iPad Air (weak spoof)",
+          "gpu_vendor": "Apple",
+          "gpu_renderer": "ANGLE (Apple, Apple M1 GPU, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 820,
+            "height": 1180
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 8,
+          "device_scale_factor": 2
+        },
+        {
+          "label": "iPad Pro 12.9 (weak spoof)",
+          "gpu_vendor": "Apple",
+          "gpu_renderer": "ANGLE (Apple, Apple M2 GPU, OpenGL ES 3.2)",
+          "viewport": {
+            "width": 1024,
+            "height": 1366
+          },
+          "hardware_concurrency": 8,
+          "device_memory": 16,
+          "device_scale_factor": 2
+        }
+      ]
+    }
+  },
+  "desktop_classes": {
+    "desktop": {
+      "hardware_concurrency": [
+        8,
+        12,
+        16
+      ],
+      "device_memory_gb": [
+        16,
+        32
+      ],
+      "screens": [
+        [
+          1920,
+          1080
+        ],
+        [
+          2560,
+          1440
+        ],
+        [
+          1920,
+          1200
+        ]
+      ]
+    },
+    "laptop": {
+      "hardware_concurrency": [
+        4,
+        6,
+        8
+      ],
+      "device_memory_gb": [
+        8,
+        16
+      ],
+      "screens": [
+        [
+          1366,
+          768
+        ],
+        [
+          1440,
+          900
+        ],
+        [
+          1536,
+          864
+        ],
+        [
+          1920,
+          1080
+        ]
+      ]
+    }
+  },
+  "locales": [
+    {
+      "label": "Melbourne, AU",
+      "locale": "en-AU",
+      "timezone_id": "Australia/Melbourne",
+      "geolocation": {
+        "latitude": -37.8136,
+        "longitude": 144.9631
+      }
+    },
+    {
+      "label": "Sydney, AU",
+      "locale": "en-AU",
+      "timezone_id": "Australia/Sydney",
+      "geolocation": {
+        "latitude": -33.8688,
+        "longitude": 151.2093
+      }
+    },
+    {
+      "label": "Brisbane, AU",
+      "locale": "en-AU",
+      "timezone_id": "Australia/Brisbane",
+      "geolocation": {
+        "latitude": -27.4698,
+        "longitude": 153.0251
+      }
+    },
+    {
+      "label": "Perth, AU",
+      "locale": "en-AU",
+      "timezone_id": "Australia/Perth",
+      "geolocation": {
+        "latitude": -31.9505,
+        "longitude": 115.8605
+      }
+    },
+    {
+      "label": "Adelaide, AU",
+      "locale": "en-AU",
+      "timezone_id": "Australia/Adelaide",
+      "geolocation": {
+        "latitude": -34.9285,
+        "longitude": 138.6007
+      }
+    },
+    {
+      "label": "Canberra, AU",
+      "locale": "en-AU",
+      "timezone_id": "Australia/Sydney",
+      "geolocation": {
+        "latitude": -35.2809,
+        "longitude": 149.13
+      }
+    },
+    {
+      "label": "Hobart, AU",
+      "locale": "en-AU",
+      "timezone_id": "Australia/Hobart",
+      "geolocation": {
+        "latitude": -42.8821,
+        "longitude": 147.3272
+      }
+    },
+    {
+      "label": "Auckland, NZ",
+      "locale": "en-NZ",
+      "timezone_id": "Pacific/Auckland",
+      "geolocation": {
+        "latitude": -36.8485,
+        "longitude": 174.7633
+      }
+    },
+    {
+      "label": "Wellington, NZ",
+      "locale": "en-NZ",
+      "timezone_id": "Pacific/Auckland",
+      "geolocation": {
+        "latitude": -41.2865,
+        "longitude": 174.7762
+      }
+    },
+    {
+      "label": "London, UK",
+      "locale": "en-GB",
+      "timezone_id": "Europe/London",
+      "geolocation": {
+        "latitude": 51.5074,
+        "longitude": -0.1278
+      }
+    },
+    {
+      "label": "Manchester, UK",
+      "locale": "en-GB",
+      "timezone_id": "Europe/London",
+      "geolocation": {
+        "latitude": 53.4808,
+        "longitude": -2.2426
+      }
+    },
+    {
+      "label": "Edinburgh, UK",
+      "locale": "en-GB",
+      "timezone_id": "Europe/London",
+      "geolocation": {
+        "latitude": 55.9533,
+        "longitude": -3.1883
+      }
+    },
+    {
+      "label": "Dublin, IE",
+      "locale": "en-IE",
+      "timezone_id": "Europe/Dublin",
+      "geolocation": {
+        "latitude": 53.3498,
+        "longitude": -6.2603
+      }
+    },
+    {
+      "label": "Berlin, DE",
+      "locale": "de-DE",
+      "timezone_id": "Europe/Berlin",
+      "geolocation": {
+        "latitude": 52.52,
+        "longitude": 13.405
+      }
+    },
+    {
+      "label": "Paris, FR",
+      "locale": "fr-FR",
+      "timezone_id": "Europe/Paris",
+      "geolocation": {
+        "latitude": 48.8566,
+        "longitude": 2.3522
+      }
+    },
+    {
+      "label": "Amsterdam, NL",
+      "locale": "nl-NL",
+      "timezone_id": "Europe/Amsterdam",
+      "geolocation": {
+        "latitude": 52.3676,
+        "longitude": 4.9041
+      }
+    },
+    {
+      "label": "Madrid, ES",
+      "locale": "es-ES",
+      "timezone_id": "Europe/Madrid",
+      "geolocation": {
+        "latitude": 40.4168,
+        "longitude": -3.7038
+      }
+    },
+    {
+      "label": "Rome, IT",
+      "locale": "it-IT",
+      "timezone_id": "Europe/Rome",
+      "geolocation": {
+        "latitude": 41.9028,
+        "longitude": 12.4964
+      }
+    },
+    {
+      "label": "New York, US",
+      "locale": "en-US",
+      "timezone_id": "America/New_York",
+      "geolocation": {
+        "latitude": 40.7128,
+        "longitude": -74.006
+      }
+    },
+    {
+      "label": "Los Angeles, US",
+      "locale": "en-US",
+      "timezone_id": "America/Los_Angeles",
+      "geolocation": {
+        "latitude": 34.0522,
+        "longitude": -118.2437
+      }
+    },
+    {
+      "label": "Chicago, US",
+      "locale": "en-US",
+      "timezone_id": "America/Chicago",
+      "geolocation": {
+        "latitude": 41.8781,
+        "longitude": -87.6298
+      }
+    },
+    {
+      "label": "Miami, US",
+      "locale": "en-US",
+      "timezone_id": "America/New_York",
+      "geolocation": {
+        "latitude": 25.7617,
+        "longitude": -80.1918
+      }
+    },
+    {
+      "label": "Seattle, US",
+      "locale": "en-US",
+      "timezone_id": "America/Los_Angeles",
+      "geolocation": {
+        "latitude": 47.6062,
+        "longitude": -122.3321
+      }
+    },
+    {
+      "label": "Dallas, US",
+      "locale": "en-US",
+      "timezone_id": "America/Chicago",
+      "geolocation": {
+        "latitude": 32.7767,
+        "longitude": -96.797
+      }
+    },
+    {
+      "label": "Denver, US",
+      "locale": "en-US",
+      "timezone_id": "America/Denver",
+      "geolocation": {
+        "latitude": 39.7392,
+        "longitude": -104.9903
+      }
+    },
+    {
+      "label": "Toronto, CA",
+      "locale": "en-CA",
+      "timezone_id": "America/Toronto",
+      "geolocation": {
+        "latitude": 43.6532,
+        "longitude": -79.3832
+      }
+    },
+    {
+      "label": "Vancouver, CA",
+      "locale": "en-CA",
+      "timezone_id": "America/Vancouver",
+      "geolocation": {
+        "latitude": 49.2827,
+        "longitude": -123.1207
+      }
+    },
+    {
+      "label": "Singapore, SG",
+      "locale": "en-SG",
+      "timezone_id": "Asia/Singapore",
+      "geolocation": {
+        "latitude": 1.3521,
+        "longitude": 103.8198
+      }
+    },
+    {
+      "label": "Tokyo, JP",
+      "locale": "ja-JP",
+      "timezone_id": "Asia/Tokyo",
+      "geolocation": {
+        "latitude": 35.6762,
+        "longitude": 139.6503
+      }
+    },
+    {
+      "label": "Hong Kong, HK",
+      "locale": "en-HK",
+      "timezone_id": "Asia/Hong_Kong",
+      "geolocation": {
+        "latitude": 22.3193,
+        "longitude": 114.1694
+      }
+    },
+    {
+      "label": "Seoul, KR",
+      "locale": "ko-KR",
+      "timezone_id": "Asia/Seoul",
+      "geolocation": {
+        "latitude": 37.5665,
+        "longitude": 126.978
+      }
+    },
+    {
+      "label": "Mumbai, IN",
+      "locale": "en-IN",
+      "timezone_id": "Asia/Kolkata",
+      "geolocation": {
+        "latitude": 19.076,
+        "longitude": 72.8777
+      }
+    },
+    {
+      "label": "Dubai, AE",
+      "locale": "en-AE",
+      "timezone_id": "Asia/Dubai",
+      "geolocation": {
+        "latitude": 25.2048,
+        "longitude": 55.2708
+      }
+    },
+    {
+      "label": "Johannesburg, ZA",
+      "locale": "en-ZA",
+      "timezone_id": "Africa/Johannesburg",
+      "geolocation": {
+        "latitude": -26.2041,
+        "longitude": 28.0473
+      }
+    }
+  ]
+}
