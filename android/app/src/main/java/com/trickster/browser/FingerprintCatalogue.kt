@@ -62,6 +62,9 @@ object FingerprintCatalogue {
 
             val fp = platformConfig.optJSONObject("fingerprint")
                 ?: JSONObject().also { platformConfig.put("fingerprint", it) }
+            val existingWebRtcPolicy = fp.optString("webrtc_policy", "").ifBlank {
+                profile.optJSONObject("fingerprint")?.optString("webrtc_policy", "default") ?: "default"
+            }
             fp.put("device_platform", "android")
                 .put("device_class", deviceClass)
                 .put("device_model", modelLabel)
@@ -74,7 +77,7 @@ object FingerprintCatalogue {
                 // GeckoView uses its native canvas/audio output until an engine-level implementation is verified.
                 .put("canvas_mode", "native")
                 .put("audio_mode", "native")
-                .put("webrtc_policy", profile.optJSONObject("fingerprint")?.optString("webrtc_policy", "default") ?: "default")
+                .put("webrtc_policy", existingWebRtcPolicy)
         }
     }
 }
