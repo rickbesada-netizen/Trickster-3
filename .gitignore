@@ -22,3 +22,6 @@ local.properties
 # Local browser profile data
 Profiles/
 firefox-data/
+
+*.keystore
+*.jks
