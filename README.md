@@ -5,7 +5,7 @@ A cross-platform multi-profile browser built around the **Firefox/Gecko engine f
 ## Engine strategy
 
 - **Windows:** launch Mozilla Firefox (Gecko) with a dedicated Firefox profile for each Trickster profile. Automation is through Selenium WebDriver and geckodriver.
-- **Android:** embed Mozilla GeckoView. The app has a persistent profile catalogue (create, duplicate, delete); separate GeckoView runtime/storage per profile is still being implemented.
+- **Android:** embed Mozilla GeckoView. Each profile runs in its own GeckoView storage folder, one profile at a time.
 - **Shared layer:** one versioned profile format for identity settings, proxy configuration, profile metadata and portable preferences.
 
 Using Gecko on both platforms aligns the browser engine family. It does **not** make the resulting fingerprints identical: Windows and Android still differ in operating-system APIs, graphics, fonts, hardware, browser integration and available preferences.
@@ -20,8 +20,8 @@ Using Gecko on both platforms aligns the browser engine family. It does **not** 
 ## Current status
 
 - Windows: persistent Firefox profile directories, basic profile CRUD, a Tkinter desktop manager and a Firefox launcher.
-- Android: GeckoView browser shell and persistent profile catalogue UI. Profile-specific Gecko runtime/storage isolation is not complete yet.
-- Automated Windows tests and Android debug APK builds run through GitHub Actions. No production installer or signed release is available yet.
+- Android: working multi-profile browser. Each profile has its own storage and optional proxy, plus tabs, downloads, saved passwords, app lock, privacy controls, encrypted backup and in-app updates. Reports the real device; no fingerprint changes. Not yet tested across devices.
+- Automated Windows tests and Android debug APK builds run through GitHub Actions. Signed Android builds are published under the `android` release. There is no Windows installer yet.
 
 ## Windows quick start
 

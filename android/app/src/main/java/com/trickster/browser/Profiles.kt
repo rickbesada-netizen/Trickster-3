@@ -1,0 +1,116 @@
+package com.trickster.browser
+
+import android.content.Context
+import android.util.AtomicFile
+import org.json.JSONObject
+import org.mozilla.geckoview.Autocomplete
+import java.io.File
+import java.time.Instant
+import java.util.UUID
+
+/** A proxy as the app uses it. The password is kept encrypted, never in the profile file. */
+class Proxy(val type: String, val host: String, val port: Int, val username: String, val password: String) {
+    companion object {
+        /** A message to show, or null when the details can be used. */
+        fun problem(type: String, host: String, port: Int, username: String, password: String): String? = when {
+            type != "http" && type != "socks5" -> "Choose HTTP or SOCKS5."
+            !Regex("[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?").matches(host) -> "Enter only the proxy's host, such as proxy.example.com."
+            port !in 1..65535 -> "The port must be between 1 and 65535."
+            type == "socks5" && (username.isNotEmpty() || password.isNotEmpty()) ->
+                "SOCKS5 proxies with a login don't work on Android. Use HTTP instead."
+            else -> null
+        }
+    }
+}
+
+class Profile(val json: JSONObject) {
+    val id: String get() = json.getString("id")
+    val name: String get() = json.optString("name", "Profile")
+    val group: String get() = json.optString("group", "")
+    val startUrl: String get() = json.optString("start_url", "")
+    val lastOpened: Long get() = json.optLong("last_opened", 0)
+}
+
+/** Profiles saved on this phone, one folder each, in the format shared with Trickster 3 for Windows. */
+class Profiles(private val context: Context) {
+    private val root = File(context.filesDir, "trickster-profiles").apply { mkdirs() }
+
+    fun list(): List<Profile> = (root.listFiles { f -> f.isDirectory } ?: emptyArray()).mapNotNull { read(File(it, "profile.json")) }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+
+    fun find(id: String): Profile? = if (ID.matches(id)) read(File(File(root, id), "profile.json")) else null
+
+    private fun read(f: File): Profile? = try {
+        Profile(JSONObject(String(AtomicFile(f).readFully()))).takeIf { ID.matches(it.id) }
+    } catch (e: Exception) { null }
+
+    fun create(name: String, group: String = ""): Profile {
+        val now = Instant.now().toString()
+        val o = JSONObject().put("schema_version", 2).put("id", newId()).put("name", clean(name)).put("group", group.trim().ifEmpty { "General" })
+            .put("engine", "gecko").put("created_at", now).put("updated_at", now)
+            .put("settings", JSONObject().put("accept_languages", "en-US,en").put("private_browsing", false).put("proxy", JSONObject.NULL))
+            .put("fingerprint", JSONObject().put("canvas_mode", "native").put("audio_mode", "native").put("webrtc_policy", "disable_non_proxied_udp"))
+            .put("privacy", JSONObject().put("block_trackers", true).put("block_third_party_cookies", true))
+        write(o); return Profile(o)
+    }
+
+    /** Copies the settings. The copy starts signed out, with its own empty storage. */
+    fun duplicate(id: String): Profile {
+        val from = find(id) ?: error("That profile is gone.")
+        val proxy = proxy(from)
+        val now = Instant.now().toString()
+        val o = JSONObject(from.json.toString()).put("id", newId()).put("name", (from.name + " copy").take(120))
+            .put("created_at", now).put("updated_at", now)
+        o.remove("last_opened"); write(o)
+        return Profile(o).also { setProxy(it.id, proxy) }
+    }
+
+    fun edit(id: String, change: (JSONObject) -> Unit) {
+        val p = find(id) ?: error("That profile is gone.")
+        change(p.json); p.json.put("updated_at", Instant.now().toString()); write(p.json)
+    }
+
+    fun rename(id: String, name: String) = clean(name).let { n -> edit(id) { it.put("name", n) } }
+
+    /** Only call when the profile is closed. */
+    fun delete(id: String) {
+        require(ID.matches(id))
+        File(root, id).deleteRecursively()
+        File(context.filesDir, "gecko/$id").deleteRecursively()
+        context.dataDir.listFiles { f -> f.isDirectory && f.name == "app_webview_$id" }?.forEach { it.deleteRecursively() }
+        PasswordStore(context, id).erase(); secrets(id).erase()
+        context.deleteSharedPreferences("trickster_browser_library_$id")
+        SiteRoutes(context).forget(id)
+    }
+
+    private fun secrets(id: String) = PasswordStore(context, "proxy_$id")
+
+    fun proxy(p: Profile): Proxy? {
+        val o = p.json.optJSONObject("settings")?.optJSONObject("proxy") ?: return null
+        val saved = secrets(p.id).all().firstOrNull()
+        return Proxy(o.optString("type"), o.optString("host"), o.optInt("port"), if (o.isNull("username")) "" else o.optString("username"), saved?.password ?: "")
+    }
+
+    fun setProxy(id: String, proxy: Proxy?) {
+        secrets(id).erase()
+        if (proxy != null && proxy.password.isNotEmpty()) secrets(id).save(
+            Autocomplete.LoginEntry.Builder().origin("https://proxy.invalid").username(proxy.username).password(proxy.password).build())
+        edit(id) { o ->
+            val settings = o.optJSONObject("settings") ?: JSONObject().also { o.put("settings", it) }
+            settings.put("proxy", if (proxy == null) JSONObject.NULL else JSONObject().put("type", proxy.type).put("host", proxy.host)
+                .put("port", proxy.port).put("username", proxy.username.ifEmpty { null } ?: JSONObject.NULL)
+                .put("password_ref", if (proxy.password.isEmpty()) JSONObject.NULL else "android-keystore"))
+        }
+    }
+
+    private fun write(o: JSONObject) {
+        val f = AtomicFile(File(File(root, o.getString("id")).apply { mkdirs() }, "profile.json"))
+        val out = f.startWrite()
+        try { out.write(o.toString(2).toByteArray()); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
+    }
+
+    private fun clean(name: String) = name.trim().take(120).ifEmpty { error("Give the profile a name.") }
+    private fun newId() = UUID.randomUUID().toString().replace("-", "").take(12)
+
+    private companion object { val ID = Regex("[A-Za-z0-9_]{1,80}") }
+}

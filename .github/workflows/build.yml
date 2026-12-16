@@ -32,7 +32,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   android:
-    name: Android GeckoView debug build
+    name: Android app
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -46,18 +46,63 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: "13114758"
-          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+          packages: "platform-tools build-tools;36.0.0"
           accept-android-sdk-licenses: true
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.13"
-      - name: Build debug APK
+          gradle-version: "9.3.1"
+      - name: Build the app
         working-directory: android
-        run: gradle :app:assembleDebug
-      - name: Upload debug APK
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: gradle :app:assembleRelease
+      - name: Upload the unsigned app
         uses: actions/upload-artifact@v4
         with:
-          name: trickster3-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: trickster3-android-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
+
+  publish:
+    name: Sign and publish Android
+    needs: android
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish-android
+    steps:
+      - name: Check for the signing key
+        id: key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          VALUE=$(printf '%s' "$KEYSTORE_BASE64" | grep -oE '[A-Za-z0-9+/]{1000,}={0,2}' | head -n 1 || true)
+          if [ -z "$VALUE" ]; then
+            echo "::warning::Not published. Add the KEYSTORE_BASE64 and KEYSTORE_PASSWORD secrets."; exit 0
+          fi
+          printf '%s' "$VALUE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.key.outputs.found
+        with:
+          name: trickster3-android-unsigned
+      - name: Sign and publish
+        if: steps.key.outputs.found
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          PASS=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '[:space:]'); export PASS
+          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$SIGNER" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias release --ks-pass env:PASS \
+            --out Trickster-3-Android.apk app-release-unsigned.apk
+          echo "{\"build\": $BUILD}" > version.json
+          gh release view android >/dev/null 2>&1 || gh release create android --title "Trickster 3 for Android" --notes ""
+          gh release upload android Trickster-3-Android.apk --clobber
+          gh release upload android version.json --clobber
+          gh release edit android --notes "Build $BUILD. Open Trickster-3-Android.apk on your phone to install it."

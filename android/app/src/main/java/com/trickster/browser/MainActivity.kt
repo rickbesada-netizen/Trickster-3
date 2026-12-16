@@ -1,0 +1,165 @@
+package com.trickster.browser
+
+import android.content.Intent
+import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var profiles: Profiles
+    private lateinit var list: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var search: EditText
+    private var waiting = false
+    // The browser closes with a result when a website belongs to another profile.
+    private val browser: androidx.activity.result.ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val id = r.data?.getStringExtra("profile")
+        if (r.resultCode == RESULT_OK && id != null && AppLock.isOpen(this)) open(id, r.data?.getStringExtra("url"), false)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        profiles = Profiles(this)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
+        Ui.keepClear(root, 16)
+        val top = LinearLayout(this)
+        top.addView(Ui.text(this, "Trickster 3", 24f, Ui.TEXT, true), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(Ui.button(this, "New profile") { create() }, LinearLayout.LayoutParams(-2, -2))
+        root.addView(top, Ui.lp(this, 8))
+        search = Ui.input(this, "Search profiles")
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(e: android.text.Editable?) = render()
+            override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+        })
+        root.addView(search, Ui.lp(this, 12))
+        status = Ui.text(this, "", 13f, Ui.MUTED); root.addView(status, Ui.lp(this, 8))
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val lock = Ui.button(this, "", false) {}
+        fun label() { lock.text = if (AppLock.enabled(this)) "App lock: on" else "App lock: off" }
+        label()
+        lock.setOnClickListener {
+            val on = !AppLock.enabled(this)
+            if (on && !AppLock.available(this)) toast("Set up a screen lock on this phone first.") else { AppLock.setEnabled(this, on); label() }
+        }
+        root.addView(lock, Ui.lp(this, 8))
+        root.addView(Ui.button(this, "Check for updates (build ${BuildConfig.VERSION_CODE})", false) { Updates.check(this, true) }, Ui.lp(this, 8))
+        setContentView(root)
+        Updates.check(this, false)
+    }
+
+    override fun onStart() { super.onStart(); AppLock.onStart(this, LockActivity::class.java); render() }
+    override fun onStop() { AppLock.onStop(); super.onStop() }
+
+    private fun render() {
+        val q = search.text.toString().trim().lowercase()
+        val all = profiles.list()
+        val shown = all.filter { q.isEmpty() || "${it.name} ${it.group}".lowercase().contains(q) }
+        list.removeAllViews()
+        for (p in shown) {
+            val c = Ui.card(this)
+            c.addView(Ui.text(this, p.name, 16f, Ui.TEXT, true))
+            val proxy = p.json.optJSONObject("settings")?.optJSONObject("proxy")
+            c.addView(Ui.text(this, listOf(p.group, proxy?.let { "${it.optString("type").uppercase()} proxy" } ?: "No proxy",
+                if (p.lastOpened > 0) "opened " + android.text.format.DateUtils.getRelativeTimeSpanString(p.lastOpened) else "never opened")
+                .filter { it.isNotBlank() }.joinToString("  ·  "), 13f, Ui.MUTED))
+            c.setOnClickListener { actions(p) }
+            list.addView(c, Ui.lp(this, 8))
+        }
+        if (all.isEmpty()) list.addView(Ui.text(this, "Each profile keeps its own logins and website data. Tap New profile to start.", 15f, Ui.MUTED), Ui.lp(this, 12))
+        else if (shown.isEmpty()) list.addView(Ui.text(this, "No profiles match.", 15f, Ui.MUTED), Ui.lp(this, 12))
+    }
+
+    private fun actions(p: Profile) {
+        AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf("Open", "Open in Chromium (trial)", "Rename", "Group", "Start page", "Proxy", "Duplicate", "Delete")) { _, i ->
+            when (i) {
+                0 -> open(p.id, null, false)
+                1 -> open(p.id, null, true)
+                2 -> ask("Rename profile", "Name", p.name) { profiles.rename(p.id, it) }
+                3 -> ask("Group", "Group name", p.group) { v -> profiles.edit(p.id) { it.put("group", v.ifEmpty { "General" }) } }
+                4 -> ask("Start page", "https://", p.startUrl) { v ->
+                    profiles.edit(p.id) { it.put("start_url", if (v.isEmpty() || v.startsWith("http://") || v.startsWith("https://")) v else "https://$v") } }
+                5 -> proxyDialog(p)
+                6 -> attempt { profiles.duplicate(p.id); toast("Copied the settings. The copy is signed out.") }
+                7 -> AlertDialog.Builder(this).setTitle("Delete ${p.name}?")
+                    .setMessage("This permanently deletes its logins, saved passwords, bookmarks and website data from this phone.")
+                    .setPositiveButton("Delete") { _, _ -> whenClosed { attempt { profiles.delete(p.id) } } }.setNegativeButton("Cancel", null).show()
+            }
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun create() = ask("New profile", "Name", "") { profiles.create(it) }
+
+    private fun ask(title: String, hint: String, value: String, then: (String) -> Unit) {
+        val e = EditText(this).apply { this.hint = hint; setText(value); setSingleLine(true); setSelection(text.length) }
+        AlertDialog.Builder(this).setTitle(title).setView(pad(e)).setPositiveButton("Save") { _, _ -> attempt { then(e.text.toString().trim()) } }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun pad(v: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(Ui.dp(context, 22), Ui.dp(context, 8), Ui.dp(context, 22), 0); addView(v, LinearLayout.LayoutParams(-1, -2)) }
+
+    private fun attempt(work: () -> Unit) { try { work() } catch (e: Exception) { toast(e.message ?: "That didn't work.") }; render() }
+
+    private fun proxyDialog(p: Profile) {
+        val now = profiles.proxy(p)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val http = RadioButton(this).apply { id = View.generateViewId(); text = "HTTP" }
+        val socks = RadioButton(this).apply { id = View.generateViewId(); text = "SOCKS5" }
+        val kind = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL; addView(http); addView(socks); check(if (now?.type == "socks5") socks.id else http.id) }
+        fun field(h: String, v: String, t: Int = InputType.TYPE_CLASS_TEXT) = EditText(this).apply { hint = h; inputType = t; setText(v); box.addView(this) }
+        box.addView(kind)
+        val host = field("Host", now?.host ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val port = field("Port", now?.port?.toString() ?: "", InputType.TYPE_CLASS_NUMBER)
+        val user = field("Username (optional)", now?.username ?: "")
+        val pass = field("Password (optional)", now?.password ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val d = AlertDialog.Builder(this).setTitle("Proxy for ${p.name}").setView(ScrollView(this).apply { addView(pad(box)) })
+            .setPositiveButton("Save", null).setNegativeButton("Cancel", null)
+            .setNeutralButton("No proxy") { _, _ -> attempt { profiles.setProxy(p.id, null) } }.show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val type = if (kind.checkedRadioButtonId == socks.id) "socks5" else "http"
+            val h = host.text.toString().trim(); val n = port.text.toString().toIntOrNull() ?: 0
+            val u = user.text.toString().trim(); val w = pass.text.toString()
+            val problem = Proxy.problem(type, h, n, u, w)
+            if (problem != null) toast(problem) else { attempt { profiles.setProxy(p.id, Proxy(type, h, n, u, w)) }; d.dismiss() }
+        }
+    }
+
+    /** The last profile needs a few seconds to save its logins and stop. Two must never share an engine. */
+    private fun whenClosed(triesLeft: Int = 40, then: () -> Unit) {
+        if (triesLeft == 40) { if (waiting) return; waiting = true }
+        val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+        val busy = am.runningAppProcesses?.any { it.processName == "$packageName:browser" || it.processName == "$packageName:chromium" } == true
+        if (busy && triesLeft > 0) {
+            status.text = "Saving and closing the last profile..."
+            status.postDelayed({ whenClosed(triesLeft - 1, then) }, 250); return
+        }
+        waiting = false; status.text = ""
+        if (busy) { toast("The last profile is still closing. Try again in a moment."); return }
+        // If you left the app while waiting, do nothing behind your back.
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && AppLock.isOpen(this)) then()
+    }
+
+    private fun open(id: String, url: String?, chromium: Boolean) = whenClosed {
+        attempt { profiles.edit(id) { it.put("last_opened", System.currentTimeMillis()) } }
+        AppLock.stayingInside()
+        browser.launch(Intent(this, if (chromium) ChromiumActivity::class.java else BrowserActivity::class.java)
+            .putExtra("profile", id).putExtra("url", url).putExtra(AppLock.EXTRA_UNLOCKED, true))
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+}
