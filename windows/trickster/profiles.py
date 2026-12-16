@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -10,44 +12,82 @@ PROFILE_ROOT = Path.home() / "AppData" / "Local" / "Trickster3" / "Profiles"
 PROFILE_ID = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 
 
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 def profile_path(profile_id: str) -> Path:
     if not PROFILE_ID.fullmatch(profile_id):
         raise ValueError("Profile ID may contain only letters, numbers, underscores and hyphens.")
     return PROFILE_ROOT / profile_id
 
 
-def create_profile(name: str, profile_id: str | None = None) -> dict[str, Any]:
-    import uuid
+def validate_profile(data: dict[str, Any]) -> None:
+    if data.get("schema_version") != 2 or data.get("engine") != "gecko":
+        raise ValueError("Unsupported profile schema or engine.")
+    if not PROFILE_ID.fullmatch(str(data.get("id", ""))):
+        raise ValueError("Invalid profile ID.")
+    if not str(data.get("name", "")).strip():
+        raise ValueError("Profile name cannot be empty.")
+    for section in ("settings", "privacy", "fingerprint"):
+        if not isinstance(data.get(section), dict):
+            raise ValueError(f"Profile is missing its {section} settings.")
 
+
+def create_profile(name: str, profile_id: str | None = None) -> dict[str, Any]:
     clean_name = name.strip()
     if not clean_name:
         raise ValueError("Profile name cannot be empty.")
     identifier = profile_id or uuid.uuid4().hex[:12]
     folder = profile_path(identifier)
     folder.mkdir(parents=True, exist_ok=False)
+    timestamp = now_iso()
     data: dict[str, Any] = {
-        "schema_version": 1,
+        "schema_version": 2,
         "id": identifier,
         "name": clean_name,
+        "group": "General",
         "engine": "gecko",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": timestamp,
+        "updated_at": timestamp,
+        "template_id": None,
         "settings": {
             "user_agent": None,
             "accept_languages": "en-US,en",
+            "locale": "en-US",
+            "timezone_id": None,
+            "geolocation": None,
+            "screen": {"width": 1280, "height": 800, "device_scale_factor": 1, "touch": False, "mobile": False},
+            "hardware": {"hardware_concurrency": None, "device_memory_gb": None},
             "proxy": None,
-            "window": {"width": 1280, "height": 800},
             "private_browsing": False,
         },
+        "fingerprint": {
+            "device_preset_id": None,
+            "webgl_vendor": None,
+            "webgl_renderer": None,
+            "font_profile_id": None,
+            "canvas_mode": "native",
+            "audio_mode": "native",
+            "webrtc_policy": "default",
+        },
+        "privacy": {
+            "block_trackers": True,
+            "block_third_party_cookies": True,
+            "block_mixed_content": True,
+            "permissions": {"camera": False, "microphone": False, "location": False, "notifications": False, "clipboard": False},
+        },
+        "sync": {"enabled": False, "revision": 0, "last_synced_at": None},
     }
     save_profile(data)
     return data
 
 
 def save_profile(data: dict[str, Any]) -> None:
-    if data.get("schema_version") != 1 or data.get("engine") != "gecko":
-        raise ValueError("Unsupported profile schema or browser engine.")
-    folder = profile_path(str(data.get("id", "")))
+    validate_profile(data)
+    folder = profile_path(str(data["id"]))
     folder.mkdir(parents=True, exist_ok=True)
+    data["updated_at"] = now_iso()
     target = folder / "profile.json"
     temporary = target.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -59,8 +99,7 @@ def load_profile(profile_id: str) -> dict[str, Any]:
     if not path.is_file():
         raise FileNotFoundError(f"No Trickster profile named {profile_id!r}.")
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("schema_version") != 1 or data.get("engine") != "gecko":
-        raise ValueError("This profile uses an unsupported schema or engine.")
+    validate_profile(data)
     return data
 
 
@@ -69,7 +108,55 @@ def list_profiles() -> list[dict[str, Any]]:
     profiles = []
     for file in PROFILE_ROOT.glob("*/profile.json"):
         try:
-            profiles.append(json.loads(file.read_text(encoding="utf-8")))
-        except (OSError, json.JSONDecodeError):
+            data = json.loads(file.read_text(encoding="utf-8"))
+            validate_profile(data)
+            profiles.append(data)
+        except (OSError, json.JSONDecodeError, ValueError):
             continue
     return sorted(profiles, key=lambda item: item.get("name", "").casefold())
+
+
+def duplicate_profile(profile_id: str, new_name: str | None = None) -> dict[str, Any]:
+    source = load_profile(profile_id)
+    duplicate = json.loads(json.dumps(source))
+    duplicate["id"] = uuid.uuid4().hex[:12]
+    duplicate["name"] = (new_name or f"{source['name']} copy").strip()
+    duplicate["created_at"] = now_iso()
+    duplicate["updated_at"] = duplicate["created_at"]
+    duplicate["sync"] = {"enabled": False, "revision": 0, "last_synced_at": None}
+    # A duplicate must not share live browser storage with its source.
+    save_profile(duplicate)
+    return duplicate
+
+
+def delete_profile(profile_id: str, delete_browser_data: bool = True) -> None:
+    folder = profile_path(profile_id)
+    if not folder.exists():
+        raise FileNotFoundError(f"No Trickster profile named {profile_id!r}.")
+    if delete_browser_data:
+        shutil.rmtree(folder)
+    else:
+        (folder / "profile.json").unlink(missing_ok=True)
+        # Keep browser data only if the user explicitly asks; it is no longer listed.
+
+
+def export_profile(profile_id: str, destination: str | Path) -> Path:
+    data = load_profile(profile_id)
+    # Browser databases/cookies are not included in plain JSON exports.
+    target = Path(destination)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return target
+
+
+def import_profile(source: str | Path, new_name: str | None = None) -> dict[str, Any]:
+    data = json.loads(Path(source).read_text(encoding="utf-8"))
+    validate_profile(data)
+    data["id"] = uuid.uuid4().hex[:12]
+    if new_name:
+        data["name"] = new_name.strip()
+    data["created_at"] = now_iso()
+    data["updated_at"] = data["created_at"]
+    data["sync"] = {"enabled": False, "revision": 0, "last_synced_at": None}
+    save_profile(data)
+    return data
