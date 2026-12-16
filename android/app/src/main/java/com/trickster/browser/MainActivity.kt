@@ -310,11 +310,21 @@ class MainActivity : AppCompatActivity() {
             name.addView(Ui.text(this, p.name, 14f, Ui.TEXT, true))
             val androidFp = p.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")?.optJSONObject("fingerprint")
             val deviceLabel = androidFp?.optString("device_model", "") ?: ""
-            if (deviceLabel.isNotBlank()) name.addView(Ui.text(this, "Fingerprint: $deviceLabel", 11f, Ui.MUTED))
+            val androidConfig = p.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")
+            val androidSettings = androidConfig?.optJSONObject("settings")
+            val deviceLabel = androidSettings?.optString("device_model", "") ?: ""
+            if (deviceLabel.isNotBlank()) {
+                val localeLabel = androidSettings?.optString("locale", "") ?: ""
+                name.addView(Ui.text(this, "Android fingerprint: $deviceLabel", 11f, Ui.MUTED))
+                if (localeLabel.isNotBlank()) name.addView(Ui.text(this, "Locale: $localeLabel", 11f, Ui.MUTED))
+            } else {
+                name.addView(Ui.text(this, "Android fingerprint: not configured", 11f, Ui.MUTED))
+            }
             if (p.client.isNotBlank()) name.addView(Ui.text(this, p.client, 12f, Ui.MUTED))
             val proxy = p.json.optJSONObject("settings")?.optJSONObject("proxy")
             val ops = LinearLayout(this)
             ops.addView(Ui.small(this, "Open", true) { openFirst(p) })
+            ops.addView(Ui.small(this, "Fingerprint") { fingerprintDialog(p) }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
             ops.addView(Ui.small(this, "Proxy") { proxyDialog(p) }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
             ops.addView(Ui.small(this, "More") { actions(p) }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
             list.addView(row(Ui.BG, listOf(
@@ -453,8 +463,10 @@ class MainActivity : AppCompatActivity() {
 
     /** New Android profiles should enter the device/locale setup immediately after naming. */
     private fun create() = ask("New profile", "Name", "") { name ->
+        require(name.isNotBlank()) { "Enter a name for the profile first." }
         val profile = profiles.create(name)
         reload()
+        toast("Profile created. Choose its Android device fingerprint next.")
         fingerprintDialog(profile)
     }
 
