@@ -145,6 +145,10 @@ def duplicate_profile(profile_id: str, new_name: str | None = None) -> dict[str,
         duplicate.pop(key, None)
     if duplicate.get("settings", {}).get("proxy"):
         duplicate["settings"]["proxy"]["password_ref"] = None
+    for platform_config in duplicate.get("platform_fingerprints", {}).values():
+        proxy = platform_config.get("settings", {}).get("proxy")
+        if proxy:
+            proxy["password_ref"] = None
     duplicate.setdefault("settings", {})["temporary"] = False
     # A duplicate starts with fresh per-profile entropy while retaining the
     # selected device family/model. Canvas/audio modes remain native today.
