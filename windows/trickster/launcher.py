@@ -66,6 +66,9 @@ def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = N
     user_agent = settings.get("user_agent")
     if user_agent:
         options.set_preference("general.useragent.override", user_agent)
+    hardware = settings.get("hardware") or {}
+    if hardware.get("hardware_concurrency"):
+        options.set_preference("dom.maxHardwareConcurrency", int(hardware["hardware_concurrency"]))
 
     if settings.get("private_browsing"):
         options.set_preference("browser.privatebrowsing.autostart", True)
