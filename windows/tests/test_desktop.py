@@ -16,8 +16,8 @@ class DesktopTests(unittest.TestCase):
             patch.start(); self.addCleanup(patch.stop)
         self.api = desktop.Api()
 
-    def ok(self, name, **args):
-        result = self.api.call(name, args); self.assertNotIn("error", result); return result["ok"]
+    def ok(self, action, /, **args):
+        result = self.api.call(action, args); self.assertNotIn("error", result); return result["ok"]
 
     def connect(self, id, **changes):
         return self.api.call("set_connection", {"id": id, "type": "http", "host": "p.test", "port": "8080", "username": "", "password": "", "start_url": ""} | changes)
