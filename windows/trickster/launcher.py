@@ -14,6 +14,7 @@ from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
+from . import guard
 from .content_filter import preferences as filter_preferences
 from .credentials import get_proxy_password
 from .profiles import TEMP_PROFILE_ROOT, profile_path
@@ -160,7 +161,7 @@ def _find_firefox() -> str:
 
 
 def _ensure_profile_closed(data_dir: Path) -> None:
-    if any((data_dir / name).exists() for name in ("parent.lock", ".parentlock", "lock")):
+    if guard.in_use(data_dir):
         raise RuntimeError("This profile is already open in Firefox. Close it before launching or inspecting it again.")
 
 
@@ -178,7 +179,9 @@ def open_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> 
     ) + "\n"
     (data_dir / "user.js").write_text(user_js, encoding="utf-8")
     binary = firefox_binary or _find_firefox()
-    args = [binary, "-no-remote", "-new-instance", "-profile", str(data_dir)]
+    guard.remove_bypass_addons(data_dir)
+    before = guard._stamp(data_dir / "prefs.js")
+    args = [binary, *(["-wait-for-browser"] if os.name == "nt" else []), "-no-remote", "-new-instance", "-profile", str(data_dir)]
     start_url = str(profile.get("start_url") or "")
     if start_url.startswith(("http://", "https://")):
         args.append(start_url)
@@ -187,7 +190,10 @@ def open_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> 
         kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         kwargs["start_new_session"] = True
-    return subprocess.Popen(args, **kwargs)
+    process = subprocess.Popen(args, **kwargs)
+    guard.watch(profile, data_dir, preferences["network.proxy.autoconfig_url"], before,
+                alive=lambda: process.poll() is None, close=lambda: guard.stop_process(process))
+    return process
 
 
 def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> webdriver.Firefox:
@@ -197,7 +203,12 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
     """
     options, settings, width, height, data_dir = _options_for_profile(profile, firefox_binary)
     _ensure_profile_closed(data_dir)
+    guard.remove_bypass_addons(data_dir)
+    before = guard._stamp(data_dir / "prefs.js")
     driver = webdriver.Firefox(service=Service(), options=options)
+    closing = driver.service.process
+    guard.watch(profile, data_dir, options.preferences["network.proxy.autoconfig_url"], before,
+                alive=lambda: closing.poll() is None and guard.in_use(data_dir), close=driver.quit)
     try:
         proxy = settings.get("proxy") or {}
         password_ref = proxy.get("password_ref")

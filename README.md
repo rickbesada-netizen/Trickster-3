@@ -68,6 +68,9 @@ JSON export includes profile configuration only. Use the encrypted `.t3backup` o
 Every profile on every platform has the adult-site filter, including private windows. It can't be switched off in the app.
 
 - Android: a built-in browser add-on. A profile closes if it can't start.
+- While a Windows or macOS profile is open, `windows/trickster/guard.py` watches it. Changing the filter settings, or turning on an
+  add-on that controls the connection (such as a VPN add-on), closes the profile. Closing Trickster closes its open profiles.
+  Only Trickster's own profile folders are watched, never the person's normal Firefox.
 - Windows and macOS: connection rules written into each Firefox profile at every launch (`windows/trickster/content_filter.py`).
   Firefox refuses unsigned add-ons, so this isn't one. Blocked sites show "The proxy server is refusing connections".
   It also blocks sites from the StrictBlocker app's own block list. Page exceptions and allow-list mode are not supported.

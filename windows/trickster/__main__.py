@@ -5,6 +5,7 @@ import json
 import sys
 
 from .launcher import launch_firefox, open_firefox
+from .guard import close_all
 from .api_server import start_api_server
 from .profiles import (
     create_profile, delete_profile, duplicate_profile, export_profile,
@@ -58,7 +59,7 @@ def main() -> int:
             try:
                 input()
             finally:
-                server.shutdown(); server.server_close()
+                server.shutdown(); server.server_close(); close_all()
         elif args.command == "launch":
             profile = load_profile(args.profile_id)
             print(f"Launching Firefox profile: {profile['name']}")
@@ -74,7 +75,10 @@ def main() -> int:
             else:
                 process = open_firefox(profile, args.firefox)
                 print(f"Firefox is running as a normal desktop process (PID {process.pid}).")
-                process.wait()
+                try:
+                    process.wait()
+                finally:
+                    close_all()
         elif args.command == "duplicate":
             print(json.dumps(duplicate_profile(args.profile_id, args.name), indent=2))
         elif args.command == "delete":

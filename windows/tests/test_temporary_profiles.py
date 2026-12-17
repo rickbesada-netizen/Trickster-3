@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,7 +36,8 @@ class TemporaryProfileTests(unittest.TestCase):
         data = self.temp_root / profile["id"]
         data.mkdir(parents=True)
         (data / "parent.lock").write_text("active")
-        self.assertEqual(cleanup_temporary_profiles(), 0)
+        with unittest.mock.patch("trickster.guard.in_use", return_value=True):
+            self.assertEqual(cleanup_temporary_profiles(), 0)
         self.assertEqual(len(list_profiles()), 1)
         (data / "parent.lock").unlink()
         self.assertEqual(cleanup_temporary_profiles(), 1)
