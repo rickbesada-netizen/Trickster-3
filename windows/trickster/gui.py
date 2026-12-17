@@ -83,7 +83,7 @@ class TricksterWindow:
         else:
             columns = ("group",) if self.layout == "compact" else ("group", "proxy", "fingerprint", "updated")
             self.tree = ttk.Treeview(self.body, columns=columns, show="tree headings", selectmode="browse")
-            for key, title, width in (("#0", "Profile", 205), ("group", "Group", 90), ("proxy", "Proxy", 215), ("fingerprint", "Device", 170), ("updated", "Last updated", 140)):
+            for key, title, width in (("#0", "Profile", 190), ("group", "Group", 90), ("proxy", "Proxy", 232), ("fingerprint", "Device", 170), ("updated", "Last updated", 140)):
                 if key == "#0" or key in columns:
                     self.tree.heading(key, text=title, anchor="w"); self.tree.column(key, width=width, minwidth=80, anchor="w")
             self.tree.tag_configure("odd", background=c["panel"])

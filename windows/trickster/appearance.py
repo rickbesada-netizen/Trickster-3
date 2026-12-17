@@ -70,9 +70,9 @@ def apply(root: tk.Tk, theme: str, layout: str) -> dict:
     style.configure("TCombobox", padding=6, arrowcolor=c["text"], background=c["raised"])
     style.map("TCombobox", fieldbackground=[("readonly", c["panel"])], foreground=[("readonly", c["text"])])
     for kind in ("TCheckbutton", "TRadiobutton"):
-        style.configure(kind, indicatorcolor=c["bg"], indicatorbackground=c["bg"], upperbordercolor=c["muted"], lowerbordercolor=c["muted"], indicatormargin=(0, 0, 8, 0), padding=3)
-    style.map("TCheckbutton", background=[("active", c["bg"])], indicatorcolor=[("selected", c["accent"])])
-    style.map("TRadiobutton", background=[("active", c["bg"])], indicatorcolor=[("selected", c["accent"])])
+        style.configure(kind, indicatorbackground=c["bg"], indicatorforeground=c["accent"], upperbordercolor=c["muted"], lowerbordercolor=c["muted"], indicatormargin=(0, 0, 8, 0), padding=3)
+    style.map("TCheckbutton", background=[("active", c["bg"])])
+    style.map("TRadiobutton", background=[("active", c["bg"])])
     style.configure("Treeview", background=c["bg"], fieldbackground=c["bg"], foreground=c["text"], borderwidth=0, rowheight=28 if layout == "compact" else 42)
     style.map("Treeview", background=[("selected", c["chosen"])], foreground=[("selected", c["text"])])
     style.configure("Treeview.Heading", background=c["sidebar"], foreground=c["muted"], relief="flat", padding=(8, 8), font=(FONT, 9, "bold"))
