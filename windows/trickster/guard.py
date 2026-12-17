@@ -146,16 +146,17 @@ def stop_process(process: subprocess.Popen) -> None:
 
 
 def in_use(data_dir: Path) -> bool:
-    """Whether Firefox has this profile open now. On Mac the lock file stays behind after closing."""
-    if os.name == "nt":
-        return (data_dir / "parent.lock").exists()   # Windows removes it when Firefox closes
-    lock = data_dir / ".parentlock"
+    """Whether Firefox has this profile open now. The lock file can stay behind, so test the lock itself."""
+    lock = data_dir / ("parent.lock" if os.name == "nt" else ".parentlock")
     if not lock.exists():
         return False
-    import fcntl
     try:
-        with lock.open("r+b") as handle:
-            fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with lock.open("r+b") as handle:   # on Windows, Firefox lets nobody else open it
+            if os.name != "nt":
+                import fcntl
+                fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except FileNotFoundError:
         return False
     except OSError:
         return True
