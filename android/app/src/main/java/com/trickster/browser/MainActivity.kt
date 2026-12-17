@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private var sortBy = 0          // which column, and which way
     private var sortDown = false
     private lateinit var headers: List<TextView>
+    private var menuShown = false
     private lateinit var sync: CloudSync
     private var syncing = false
     private var pendingConfigProfile: String? = null
@@ -123,6 +124,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Look.use(this)
         super.onCreate(savedInstanceState)
         profiles = Profiles(this); Cloud.init(this); sync = CloudSync(this, profiles)
         groupFilter = savedInstanceState?.getString("group"); clientFilter = savedInstanceState?.getString("client")
@@ -138,7 +140,7 @@ class MainActivity : AppCompatActivity() {
         val side = ScrollView(this).apply { setBackgroundColor(Ui.SIDEBAR); addView(menu) }
         val edge = Ui.line(this, upright = true)
         root.addView(side, LinearLayout.LayoutParams(dp(190), -1)); root.addView(edge)
-        fun showMenu(on: Boolean) { Ui.show(side, on); Ui.show(edge, on) }
+        fun showMenu(on: Boolean) { Ui.show(side, on); Ui.show(edge, on); menuShown = on }
         val key = if (wide) "menu_wide" else "menu_narrow"
         showMenu(view.getBoolean(key, wide))
 
@@ -147,7 +149,7 @@ class MainActivity : AppCompatActivity() {
         fun bar() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(6)) }
 
         val top = bar()
-        top.addView(Ui.small(this, "☰") { val on = side.visibility != View.VISIBLE; showMenu(on); view.edit().putBoolean(key, on).apply() }
+        top.addView(Ui.small(this, "☰") { val on = side.visibility != View.VISIBLE; showMenu(on); view.edit().putBoolean(key, on).apply(); if (Look.layout == Layout.CARDS) render() }
             .apply { contentDescription = "Show or hide the menu" })
         crumb = Ui.text(this, "", 13f, Ui.MUTED).apply { setPadding(dp(12), 0, 0, 0); setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.START }
         top.addView(crumb, LinearLayout.LayoutParams(0, -2, 1f))
@@ -176,6 +178,7 @@ class MainActivity : AppCompatActivity() {
         no.setOnEditorActionListener { _, _, _ -> openNo(); true }
         byNo.addView(no, LinearLayout.LayoutParams(dp(110), dp(40)).apply { leftMargin = dp(8); rightMargin = dp(8) })
         byNo.addView(Ui.small(this, "Open", true) { openNo() })
+        if (Look.layout != Layout.TABLE) byNo.addView(Ui.small(this, "Sort") { sortDialog() }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
         main.addView(byNo); main.addView(Ui.line(this))
 
         // The table. Swipe sideways for the rest of the columns, or turn the phone.
@@ -185,8 +188,11 @@ class MainActivity : AppCompatActivity() {
             if (i < COLUMNS.size - 1) setOnClickListener { sort(i) } } }
         table.addView(row(Ui.SIDEBAR, headers)); table.addView(Ui.line(this))
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        table.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        main.addView(HorizontalScrollView(this).apply { isFillViewport = true; addView(table, android.widget.FrameLayout.LayoutParams(-2, -1)) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (Look.layout != Layout.TABLE) {
+            list.setPadding(dp(8), dp(8), dp(8), dp(8))
+            main.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        } else table.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (Look.layout == Layout.TABLE) main.addView(HorizontalScrollView(this).apply { isFillViewport = true; addView(table, android.widget.FrameLayout.LayoutParams(-2, -1)) }, LinearLayout.LayoutParams(-1, 0, 1f))
 
         main.addView(Ui.line(this))
         val foot = bar()
@@ -281,9 +287,9 @@ class MainActivity : AppCompatActivity() {
     private fun drawMenu() {
         menu.removeAllViews()
         fun label(s: String) = menu.addView(Ui.text(this, s.uppercase(), 11f, Ui.MUTED, true).apply { setPadding(dp(8), dp(14), 0, dp(4)) })
-        fun item(s: String, chosen: Boolean = false, tap: () -> Unit) = menu.addView(Ui.text(this, s, 14f, if (chosen) Ui.ACCENT else Ui.TEXT).apply {
+        fun item(s: String, chosen: Boolean = false, tap: () -> Unit) = menu.addView(Ui.text(this, s, 14f, Ui.TEXT, chosen).apply {
             setPadding(dp(8), 0, dp(8), 0); minHeight = dp(42); gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(if (chosen) Ui.RAISED else Ui.SIDEBAR) }
+            background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(if (chosen) Ui.CHOSEN else Ui.SIDEBAR) }
             setOnClickListener { tap() }
         }, LinearLayout.LayoutParams(-1, -2))
         fun choose(g: String?) { groupFilter = g; clientFilter = null; attentionOnly = false; limit = PAGE; drawMenu(); render() }
@@ -309,6 +315,7 @@ class MainActivity : AppCompatActivity() {
             item("Sign out") { signOutDialog() }
         } else item("Sign in") { signInDialog() }
         label("System")
+        item("Appearance") { appearanceDialog() }
         item("Desktop sites: " + if (DesktopSites.on(this)) "on" else "off") { DesktopSites.set(this, !DesktopSites.on(this)); drawMenu() }
         item("App lock: " + if (AppLock.enabled(this)) "on" else "off") {
             val on = !AppLock.enabled(this)
@@ -361,7 +368,12 @@ class MainActivity : AppCompatActivity() {
         crumb.text = "Dashboard / Browser Profile / ${groupFilter ?: clientFilter ?: if (attentionOnly) "Needs attention" else "Profile List"}"
         count.text = if (shown.size == all.size) "${all.size} profiles" else "${shown.size} of ${all.size} profiles"
         list.removeAllViews()
-        for (p in shown.take(limit)) {
+        when (Look.layout) {
+            Layout.CARDS -> drawCards(shown.take(limit))
+            Layout.COMPACT -> shown.take(limit).forEach { drawCompact(it) }
+            Layout.TABLE -> Unit
+        }
+        if (Look.layout == Layout.TABLE) for (p in shown.take(limit)) {
             val name = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             name.addView(Ui.text(this, (if (p.pinned) "★ " else "") + p.name, 14f, Ui.TEXT, true))
             if (p.notes.isNotBlank()) name.addView(Ui.text(this, p.notes.lineSequence().first().take(60), 12f, Ui.WARN))
@@ -392,6 +404,77 @@ class MainActivity : AppCompatActivity() {
         if (shown.size > limit) list.addView(Ui.small(this, "Show more (${shown.size - limit} left)") { limit += PAGE; render() }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(12), dp(10), 0, dp(10)) })
         val empty = when { all.isEmpty() -> "No profiles yet.\nPress + New profile, or open the menu and sign in."; shown.isEmpty() -> "No profiles match."; else -> null }
         if (empty != null) list.addView(Ui.text(this, empty, 15f, Ui.MUTED).apply { setPadding(dp(16), dp(20), 0, 0) })
+    }
+
+    private fun proxyText(p: Profile) = p.json.optJSONObject("settings")?.optJSONObject("proxy")?.let { "${it.optString("host")}:${it.optInt("port")}" } ?: "No proxy"
+
+    private fun lastText(p: Profile) = if (p.lastOpened > 0) "Opened " + android.text.format.DateUtils.getRelativeTimeSpanString(p.lastOpened) else "Never opened"
+
+    /** As many cards side by side as fit: one on an upright phone, more when it is turned or on a tablet. */
+    private fun drawCards(shown: List<Profile>) {
+        val room = resources.configuration.screenWidthDp - (if (menuShown) 191 else 0) - 16
+        val across = maxOf(1, room / 270)
+        shown.chunked(across).forEach { some ->
+            val line = LinearLayout(this)
+            some.forEach { line.addView(card(it), LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(5), dp(5), dp(5), dp(5)) }) }
+            repeat(across - some.size) { line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(5), 0, dp(5), 0) }) }
+            list.addView(line, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    private fun card(p: Profile): View = Ui.card(this).apply {
+        val top = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+        if (p.number > 0) top.addView(Ui.text(context, p.number.toString(), 12f, Ui.TEXT, true).apply {
+            setPadding(dp(8), dp(2), dp(8), dp(2)); background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Ui.CHOSEN) } },
+            LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+        top.addView(Ui.text(context, (if (p.pinned) "★ " else "") + p.name, 16f, Ui.TEXT, true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(top)
+        addView(Ui.text(context, listOf(p.client, p.group).filter { it.isNotBlank() }.joinToString("  ·  "), 13f, Ui.ACCENT), Ui.lp(context, 4))
+        if (p.notes.isNotBlank()) addView(Ui.text(context, p.notes.lineSequence().first().take(80), 13f, Ui.WARN), Ui.lp(context, 4))
+        addView(Ui.text(context, proxyText(p) + "\n" + lastText(p), 13f, Ui.MUTED), Ui.lp(context, 6))
+        addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))   // keeps the buttons level across a row
+        val ops = LinearLayout(context)
+        ops.addView(Ui.small(context, "Open", true) { openFirst(p) }, LinearLayout.LayoutParams(0, -2, 1f))
+        ops.addView(Ui.small(context, "Proxy") { proxyDialog(p) }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+        ops.addView(Ui.small(context, "More") { actions(p) }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+        addView(ops, Ui.lp(context, 10))
+        setOnClickListener { actions(p) }
+    }
+
+    private fun drawCompact(p: Profile) {
+        val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(3), dp(2), dp(3)); minimumHeight = dp(48) }
+        line.addView(Ui.text(this, if (p.number > 0) p.number.toString() else "–", 12f, Ui.ACCENT), LinearLayout.LayoutParams(dp(38), -2))
+        line.addView(Ui.text(this, (if (p.pinned) "★ " else "") + p.name, 14f).apply { setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+        line.addView(Ui.small(this, "Open", true) { openFirst(p) })
+        line.setOnClickListener { actions(p) }
+        list.addView(line); list.addView(Ui.line(this))
+    }
+
+    private fun sortDialog() {
+        val names = COLUMNS.dropLast(1).mapIndexed { i, c -> c.first + if (i != sortBy) "" else if (sortDown) "  ▼" else "  ▲" }
+        AlertDialog.Builder(this).setTitle("Sort by (tap again to reverse)").setItems(names.toTypedArray()) { _, i -> sort(i) }.setNegativeButton("Close", null).show()
+    }
+
+    private fun appearanceDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val dialog = AlertDialog.Builder(this).setTitle("Appearance").setView(ScrollView(this).apply { addView(pad(box)) }).setNegativeButton("Close", null).create()
+        fun pick(theme: Theme, layout: Layout) {
+            dialog.dismiss()
+            if (theme !== Look.theme || layout != Look.layout) { Look.save(this, theme, layout); recreate() }
+        }
+        fun choice(label: String, on: Boolean, colours: List<Int>, tap: () -> Unit) {
+            val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(48); setOnClickListener { tap() }
+                contentDescription = label + if (on) ", selected" else "" }
+            colours.forEach { c -> line.addView(View(this).apply { background = GradientDrawable().apply { setColor(c); setStroke(1, Ui.BORDER) } }, LinearLayout.LayoutParams(dp(22), dp(28))) }
+            line.addView(Ui.text(this, label, 16f, Ui.TEXT, on), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = if (colours.isEmpty()) 0 else dp(12) })
+            if (on) line.addView(Ui.text(this, "✓", 18f, Ui.ACCENT, true))
+            box.addView(line)
+        }
+        box.addView(Ui.text(this, "Colours", 13f, Ui.MUTED, true))
+        Look.themes.forEach { t -> choice(t.label, t === Look.theme, listOf(t.bg, t.raised, t.accent, t.text)) { pick(t, Look.layout) } }
+        box.addView(Ui.text(this, "Layout", 13f, Ui.MUTED, true), Ui.lp(this, 14))
+        Layout.entries.forEach { l -> choice(l.label, l == Look.layout, emptyList()) { pick(Look.theme, l) } }
+        dialog.show()
     }
 
     private fun actions(p: Profile) {

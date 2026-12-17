@@ -3,7 +3,61 @@
     <style name="Theme.Trickster" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">#57E0C4</item>
         <item name="colorOnPrimary">#06201C</item>
-        <item name="android:statusBarColor">#0E1316</item>
         <item name="android:windowBackground">#0E1316</item>
+    </style>
+    <!-- One per theme in Theme.kt. These colour the pop-up boxes. -->
+    <style name="Theme.Trickster.Trickster">
+        <item name="colorPrimary">#57E0C4</item>
+        <item name="colorSecondary">#57E0C4</item>
+        <item name="colorAccent">#57E0C4</item>
+        <item name="colorOnPrimary">#06201C</item>
+        <item name="colorSurface">#161D21</item>
+        <item name="colorOnSurface">#E4ECEE</item>
+        <item name="android:windowBackground">#0E1316</item>
+    </style>
+    <style name="Theme.Trickster.Midnight">
+        <item name="colorPrimary">#7AA2FF</item>
+        <item name="colorSecondary">#7AA2FF</item>
+        <item name="colorAccent">#7AA2FF</item>
+        <item name="colorOnPrimary">#071230</item>
+        <item name="colorSurface">#131A30</item>
+        <item name="colorOnSurface">#E8ECFA</item>
+        <item name="android:windowBackground">#0B1020</item>
+    </style>
+    <style name="Theme.Trickster.Plum">
+        <item name="colorPrimary">#E79BE8</item>
+        <item name="colorSecondary">#E79BE8</item>
+        <item name="colorAccent">#E79BE8</item>
+        <item name="colorOnPrimary">#2A0A2E</item>
+        <item name="colorSurface">#21182A</item>
+        <item name="colorOnSurface">#F3EAF7</item>
+        <item name="android:windowBackground">#17101D</item>
+    </style>
+    <style name="Theme.Trickster.Ember">
+        <item name="colorPrimary">#FFB057</item>
+        <item name="colorSecondary">#FFB057</item>
+        <item name="colorAccent">#FFB057</item>
+        <item name="colorOnPrimary">#2B1600</item>
+        <item name="colorSurface">#211A14</item>
+        <item name="colorOnSurface">#F6EDE3</item>
+        <item name="android:windowBackground">#17120E</item>
+    </style>
+    <style name="Theme.Trickster.Daylight">
+        <item name="colorPrimary">#00695C</item>
+        <item name="colorSecondary">#00695C</item>
+        <item name="colorAccent">#00695C</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#142024</item>
+        <item name="android:windowBackground">#F5F7F8</item>
+    </style>
+    <style name="Theme.Trickster.Contrast">
+        <item name="colorPrimary">#FFE600</item>
+        <item name="colorSecondary">#FFE600</item>
+        <item name="colorAccent">#FFE600</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorSurface">#0A0A0A</item>
+        <item name="colorOnSurface">#FFFFFF</item>
+        <item name="android:windowBackground">#000000</item>
     </style>
 </resources>

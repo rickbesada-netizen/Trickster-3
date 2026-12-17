@@ -1,7 +1,6 @@
 package com.trickster.browser
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.View
@@ -12,18 +11,18 @@ import android.widget.TextView
 
 /** Small helpers so the screens can be built in code. */
 object Ui {
-    val BG = Color.parseColor("#0E1316")
-    val PANEL = Color.parseColor("#161D21")
-    val TEXT = Color.parseColor("#E4ECEE")
-    val MUTED = Color.parseColor("#7D8D93")
-    val ACCENT = Color.parseColor("#57E0C4")
-    val BAD = Color.parseColor("#EF6F6C")
-    val WARN = Color.parseColor("#F2B84B")
+    val BG get() = Look.theme.bg
+    val PANEL get() = Look.theme.panel
+    val TEXT get() = Look.theme.text
+    val MUTED get() = Look.theme.muted
+    val ACCENT get() = Look.theme.accent
+    val BAD get() = Look.theme.bad
+    val WARN get() = Look.theme.warn
 
-    val SIDEBAR = Color.parseColor("#12181B")
-    val RAISED = Color.parseColor("#1C252A")
-    val BORDER = Color.parseColor("#263136")
-    val CHOSEN = Color.parseColor("#2F544C")
+    val SIDEBAR get() = Look.theme.sidebar
+    val RAISED get() = Look.theme.raised
+    val BORDER get() = Look.theme.border
+    val CHOSEN get() = Look.theme.chosen
 
     fun dp(c: Context, v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics).toInt()
 
@@ -34,7 +33,7 @@ object Ui {
 
     fun button(c: Context, s: String, primary: Boolean = true, onClick: () -> Unit) = Button(c).apply {
         text = s; isAllCaps = false; textSize = 15f
-        setTextColor(if (primary) Color.parseColor("#06201C") else TEXT)
+        setTextColor(if (primary) Look.theme.onAccent else TEXT)
         background = GradientDrawable().apply {
             cornerRadius = dp(c, 10).toFloat()
             setColor(if (primary) ACCENT else PANEL)
@@ -55,14 +54,14 @@ object Ui {
     fun input(c: Context, hint: String, password: Boolean = false) = EditText(c).apply {
         this.hint = hint; setHintTextColor(MUTED); setTextColor(TEXT); textSize = 16f
         setSingleLine(true)
-        background = GradientDrawable().apply { cornerRadius = dp(c, 10).toFloat(); setColor(PANEL) }
+        background = GradientDrawable().apply { cornerRadius = dp(c, 10).toFloat(); setColor(PANEL); setStroke(1, BORDER) }
         setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12))
         if (password) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
     }
 
     fun card(c: Context) = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { cornerRadius = dp(c, 12).toFloat(); setColor(PANEL) }
+        background = GradientDrawable().apply { cornerRadius = dp(c, 14).toFloat(); setColor(PANEL); setStroke(dp(c, 1), BORDER) }
         setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12))
     }
 
