@@ -51,6 +51,10 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var downloads: Downloads
     private val sitePermissions = SitePermissions(this)
+    private val prompts = WebPrompts(this) { proxyUser to proxyPass }
+    private var fullScreen = false
+    private lateinit var chrome: List<View>
+    private var hidden: List<View> = emptyList()
     private lateinit var profile: Profile
     private var proxy: Proxy? = null
     private var blocked = 0
@@ -133,7 +137,7 @@ class BrowserActivity : AppCompatActivity() {
         browserLibrary = BrowserLibrary(this, pid)
         applyHttpsOnly()
 
-        downloads = Downloads(this)
+        downloads = Downloads(this); prompts.clean()
         routes = SiteRoutes(this)
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         tab = Tab(null, isPrivate = profileSettings.optBoolean("private_browsing", false)).also { tabs.add(it) }
@@ -171,6 +175,7 @@ class BrowserActivity : AppCompatActivity() {
         fillBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE; setPadding(8, 4, 8, 4) }
         root.addView(titleRow); root.addView(statusLine); root.addView(helperLine); root.addView(fillBar); root.addView(bar); root.addView(progressBar, LinearLayout.LayoutParams(-1, Ui.dp(this, 3)))
         buildFindBar(); root.addView(findBar)
+        chrome = (0 until root.childCount).map { root.getChildAt(it) }
         root.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
 
@@ -254,17 +259,12 @@ class BrowserActivity : AppCompatActivity() {
                 override fun onTitleChange(s: GeckoSession, t: String?) { title = t ?: "" }
                 override fun onCloseRequest(s: GeckoSession) { closeTab(this@Tab) }
                 override fun onExternalResponse(s: GeckoSession, response: WebResponse) { downloads.offer(response) }
+                override fun onFullScreen(s: GeckoSession, full: Boolean) { if (current) showFullScreen(full) }
+                override fun onContextMenu(s: GeckoSession, x: Int, y: Int, e: GeckoSession.ContentDelegate.ContextElement) { if (current) pressMenu(e, isPrivate) }
                 override fun onCrash(s: GeckoSession) { recover() }
                 override fun onKill(s: GeckoSession) { recover() }
             }
-            session.promptDelegate = object : GeckoSession.PromptDelegate {
-                override fun onAuthPrompt(s: GeckoSession, prompt: GeckoSession.PromptDelegate.AuthPrompt): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
-                    // The proxy's password is only for the proxy, never for a website that asks for one.
-                    val fromProxy = prompt.authOptions.flags and GeckoSession.PromptDelegate.AuthPrompt.AuthOptions.Flags.PROXY != 0
-                    return if (fromProxy && proxyUser.isNotEmpty()) GeckoResult.fromValue(prompt.confirm(proxyUser, proxyPass))
-                    else GeckoResult.fromValue(prompt.dismiss())
-                }
-            }
+            session.promptDelegate = prompts
         }
 
         /** Android may stop a page to free memory; it loads again when you look at it. */
@@ -295,7 +295,50 @@ class BrowserActivity : AppCompatActivity() {
         }, "trickster-page")
     }
 
+    /** Videos and games fill the screen. Back leaves it. */
+    private fun showFullScreen(on: Boolean) {
+        if (on == fullScreen) return
+        fullScreen = on
+        val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
+        if (on) {
+            hidden = chrome.filter { it.visibility == View.VISIBLE }; hidden.forEach { it.visibility = View.GONE }
+            bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            hidden.forEach { it.visibility = View.VISIBLE }; hidden = emptyList()
+            bars.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            showProgress()
+        }
+    }
+
+    /** Press and hold on a link or picture. */
+    private fun pressMenu(e: GeckoSession.ContentDelegate.ContextElement, private: Boolean) {
+        val link = e.linkUri?.takeIf { isWeb(it) }
+        val image = e.srcUri?.takeIf { isWeb(it) && e.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE }
+        val rows = ArrayList<Pair<String, () -> Unit>>()
+        if (link != null) {
+            rows.add("Open link in new tab" to { newTab(link, private) })
+            if (!private) rows.add("Open link in private tab" to { newTab(link, true) })
+            rows.add("Copy link" to { copy(link) }); rows.add("Share link" to { share(link) })
+        }
+        if (image != null) { rows.add("Open picture in new tab" to { newTab(image, private) }); rows.add("Copy picture link" to { copy(image) }) }
+        if (rows.isEmpty()) return
+        AlertDialog.Builder(this).setTitle((link ?: image)!!.take(90)).setItems(rows.map { it.first }.toTypedArray()) { _, i -> rows[i].second() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun copy(text: String) {
+        (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Link", text))
+        toast("Copied.")
+    }
+
+    private fun share(url: String) = startActivity(android.content.Intent.createChooser(
+        android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, url), "Share link"))
+
     private fun showProgress() {
+        if (fullScreen) return
         progressBar.progress = tab.progress
         progressBar.visibility = if (tab.progress in 1..99) View.VISIBLE else View.GONE
     }
@@ -304,6 +347,7 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun select(t: Tab) {
         if (t !== tab) {
+            if (fullScreen) { tab.session.exitFullScreen(); showFullScreen(false) }
             closeFind()
             tab.session.setActive(false)
             view.releaseSession()
@@ -346,7 +390,8 @@ class BrowserActivity : AppCompatActivity() {
             .setItems(arrayOf("Bookmark this page", "Bookmarks and history", "Saved tab sets", "Find in page",
                 "Downloads", "Clear this profile's site data", "New private tab", "Privacy and permissions",
                 "Back up this profile's browser data", "Restore a backup",
-                "Choose a profile for this website", "Desktop sites: " + if (DesktopSites.on(this)) "on" else "off")) { _, i ->
+                "Choose a profile for this website", "Desktop sites: " + if (DesktopSites.on(this)) "on" else "off",
+                "Go to start page", "Share this page")) { _, i ->
                 when (i) {
                     0 -> bookmarkCurrentPage()
                     1 -> libraryDialog()
@@ -362,6 +407,8 @@ class BrowserActivity : AppCompatActivity() {
                     9 -> openFile.launch(arrayOf("*/*"))
                     10 -> routeDialog()
                     11 -> toggleDesktop()
+                    12 -> session.loadUri(startUrl)
+                    13 -> if (isWeb(tab.url)) share(tab.url) else toast("Open a website first.")
                 }
             }.setNegativeButton("Close", null).show()
     }
@@ -538,26 +585,7 @@ class BrowserActivity : AppCompatActivity() {
     private fun checkConnection() {
         toast("Checking...")
         thread {
-            val text = try {
-                val b = okhttp3.OkHttpClient.Builder().callTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-                proxy?.let { p ->
-                    b.proxy(java.net.Proxy(if (p.type == "socks5") java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP,
-                        java.net.InetSocketAddress.createUnresolved(p.host, p.port)))
-                    b.proxyAuthenticator { _, r ->
-                        if (proxyUser.isEmpty() || r.request.header("Proxy-Authorization") != null) null
-                        else r.request.newBuilder().header("Proxy-Authorization", okhttp3.Credentials.basic(proxyUser, proxyPass)).build()
-                    }
-                }
-                val began = System.currentTimeMillis()
-                b.build().newCall(okhttp3.Request.Builder().url("https://api.ipify.org").build()).execute().use { r ->
-                    if (!r.isSuccessful) error("the check service answered ${r.code}")
-                    val ip = r.body?.string()?.trim().orEmpty()
-                    (if (proxy != null) "The proxy works." else "No proxy is set, so this is your phone's own address.") +
-                        "\n\nWebsites see: $ip\nTook ${System.currentTimeMillis() - began} ms"
-                }
-            } catch (e: Exception) {
-                (if (proxy != null) "The proxy didn't work, so websites won't load in this profile." else "No connection.") + "\n\n${e.message ?: ""}"
-            }
+            val text = ProxyCheck.run(proxy)
             runOnUiThread { if (!isFinishing) AlertDialog.Builder(this).setTitle("Connection").setMessage(text).setPositiveButton("Done", null).show() }
         }
     }
@@ -878,6 +906,7 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && fullScreen) { session.exitFullScreen(); showFullScreen(false); return true }
         if (keyCode == KeyEvent.KEYCODE_BACK && ::tab.isInitialized && canBack) { session.goBack(); return true }
         if (keyCode == KeyEvent.KEYCODE_BACK && ::tab.isInitialized) { if (tabs.size > 1) closeTab(tab) else askToClose(); return true }
         return super.onKeyDown(keyCode, event)

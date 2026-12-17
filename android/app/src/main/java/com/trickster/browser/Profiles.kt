@@ -34,6 +34,10 @@ class Profile(val json: JSONObject) {
     /** Its name in the Trickster account, or null for a profile made on this phone. */
     val cloudId: String? get() = json.optString("cloud_id", "").ifEmpty { null }
     val startUrl: String get() = json.optString("start_url", "")
+    val notes: String get() = json.optString("notes", "")
+    val pinned: Boolean get() = json.optBoolean("pinned", false)
+    /** Used before, but not for two weeks. Websites often sign out accounts that go quiet. */
+    val needsAttention: Boolean get() = lastOpened > 0 && System.currentTimeMillis() - lastOpened > 14 * 86_400_000L
     val lastOpened: Long get() = json.optLong("last_opened", 0)
 }
 
