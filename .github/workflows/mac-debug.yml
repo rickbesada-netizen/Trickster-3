@@ -1,0 +1,48 @@
+name: Mac screen check
+on: { push: { branches: [debug/mac-screen2] } }
+permissions: { contents: read }
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 14
+    defaults: { run: { working-directory: windows } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -q -r requirements.txt
+      - run: |
+          cat > dbg.py <<'P'
+          import os, sys, threading, time, re
+          sys.path.insert(0, ".")
+          T0=time.time()
+          def say(*a): print("DBG %5.1f"%(time.time()-T0), *a, flush=True)
+          import webview
+          import webview.platforms.cocoa as c
+          import objc
+          from trickster import desktop
+          mode = sys.argv[1]
+          D = c.BrowserView.BrowserDelegate
+          objc.classAddMethods(D, [objc.selector(lambda s,w,n,e: say("FAIL", e), selector=b"webView:didFailProvisionalNavigation:withError:", signature=b"v@:@@@"),
+            objc.selector(lambda s,w,n: say("commit"), selector=b"webView:didCommitNavigation:", signature=b"v@:@@"),
+            objc.selector(lambda s,w,n: say("provisional"), selector=b"webView:didStartProvisionalNavigation:", signature=b"v@:@@"),
+            objc.selector(lambda s,w: say("WEB PROCESS DIED"), selector=b"webViewWebContentProcessDidTerminate:", signature=b"v@:@")])
+          def watch():
+              for i in range(14):
+                  time.sleep(3)
+                  if not webview.windows: say("no window"); continue
+                  w = webview.windows[0]
+                  if w.events.loaded.is_set():
+                      time.sleep(3)
+                      say("loaded", w.evaluate_js("document.readyState+' | '+typeof start+' | '+((document.querySelector('#count')||{}).textContent)"), "used", getattr(w._js_api, "_used", None)); break
+              else: say("never loaded")
+              os._exit(0)
+          threading.Thread(target=watch, daemon=True).start()
+          p = desktop.page()
+          plain = {"full-html": p, "noscript": re.sub(r"<script>.*</script>", "", p, flags=re.S), "nostyle": re.sub(r"<style>.*</style>", "", p, flags=re.S), "nocsp": re.sub(r"<meta http-equiv[^>]*>", "", p)}
+          say("begin", mode)
+          if mode in plain: webview.create_window("x", html=plain[mode]); webview.start()
+          elif mode == "hello-opts": webview.create_window("x", html="<h1>hi</h1>", js_api=desktop.Api(), background_color="#0E1316", text_select=True, width=1280, height=820, min_size=(940,600)); webview.start()
+          else: desktop.main()
+          P
+          for m in full-html noscript nostyle nocsp hello-opts main main; do PYWEBVIEW_LOG=debug perl -e 'alarm 70; exec @ARGV' python dbg.py $m 2>&1 | cut -c1-500 || true; done
