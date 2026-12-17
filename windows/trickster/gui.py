@@ -15,7 +15,7 @@ from .credentials import delete_proxy_password, get_proxy_password, set_proxy_pa
 from .fingerprints import apply_device_preset, available_locales, available_presets
 from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox, open_firefox
-from .updater import available_update, download_and_open
+from .updater import UpdateError, available_update, download as download_update, open_installer
 from .version import BUILD_NUMBER, VERSION
 from .profiles import (
     create_profile, delete_profile, duplicate_profile, export_profile,
@@ -420,32 +420,59 @@ class TricksterWindow:
             messagebox.showerror("Cloud sign out", str(exc), parent=self.root)
 
     def _check_updates_quietly(self) -> None:
-        update = available_update()
+        try:
+            update = available_update()
+        except UpdateError:
+            return
         if update:
             self.root.after(0, lambda: self._offer_update(update))
 
     def check_updates(self) -> None:
         self.status.set("Checking for updates…")
         def run():
-            update = available_update()
+            try:
+                update = available_update()
+            except UpdateError as exc:
+                text = str(exc)
+                self.root.after(0, lambda: self.status.set(text))
+                return
             if update:
                 self.root.after(0, lambda: self._offer_update(update))
             else:
-                self.root.after(0, lambda: self.status.set("You're using the latest published desktop build."))
+                self.root.after(0, lambda: self.status.set(f"You're using the latest version (build {BUILD_NUMBER})."))
         threading.Thread(target=run, daemon=True).start()
 
     def _offer_update(self, update: dict) -> None:
         if not messagebox.askyesno("Trickster 3 update available",
-            f"Build {update['build']} is available. Download and open the installer now?", parent=self.root):
+            f"You have build {BUILD_NUMBER}. Build {update['build']} is available.\n\nDownload it now?", parent=self.root):
+            self.status.set("Update skipped.")
             return
         self.status.set("Downloading the Trickster 3 update…")
         def run():
             try:
-                path = download_and_open(update)
-                self.root.after(0, lambda: self.status.set(f"Installer downloaded: {path}"))
-            except Exception as exc:
-                self.root.after(0, lambda: messagebox.showerror("Update failed", str(exc), parent=self.root))
+                path = download_update(update)
+                self.root.after(0, lambda: self._install_update(path))
+            except UpdateError as exc:
+                text = str(exc)
+                self.root.after(0, lambda: (self.status.set(text), messagebox.showerror("Update failed", text, parent=self.root)))
         threading.Thread(target=run, daemon=True).start()
+
+    def _install_update(self, path) -> None:
+        """The installer can't replace Trickster while it is running, so close it, but only after asking."""
+        windows = platform.system() == "Windows"
+        what = ("Trickster will close so the installer can replace it."
+            if windows else "The update will open. Quit Trickster, then drag the new version into Applications.")
+        if not messagebox.askokcancel("Update ready", what, parent=self.root):
+            self.status.set(f"The update is saved here for later: {path}")
+            return
+        try:
+            open_installer(path)
+        except OSError as exc:
+            # Also happens if you press No on the Windows permission prompt.
+            self.status.set(f"The installer didn't start ({exc}). You can open it yourself: {path}")
+            return
+        if windows:
+            self.root.destroy()
 
     def diagnostics(self) -> None:
         profile = self._profile()
