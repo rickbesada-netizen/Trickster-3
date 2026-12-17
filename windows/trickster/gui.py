@@ -7,6 +7,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+from . import appearance
 from .backups import create_backup, restore_backup
 from .api_server import start_api_server
 from .cloud_sync import CloudSync
@@ -30,57 +31,204 @@ class TricksterWindow:
             raise SystemExit("App lock cancelled.")
         cleanup_temporary_profiles()
         self.root.title("Trickster 3 — Gecko Profile Manager")
-        self.root.geometry("1040x650")
-        self.root.minsize(820, 520)
+        self.root.geometry("1120x700")
+        self.root.minsize(960, 620)
         self.selected_id: str | None = None
         self.platform = "windows" if platform.system() == "Windows" else "macos"
         self.cloud = CloudSync()
         self.api_server = None
         self.drivers = []
 
-        header = ttk.Frame(root, padding=14)
-        header.pack(fill="x")
-        ttk.Label(header, text="TRICKSTER 3", font=("Segoe UI", 19, "bold")).pack(side="left")
-        ttk.Label(header, text="Firefox profile manager · isolated browser identities", font=("Segoe UI", 10)).pack(side="left", padx=16)
-
-        body = ttk.Frame(root, padding=(14, 0, 14, 8))
-        body.pack(fill="both", expand=True)
-        self.tree = ttk.Treeview(body, columns=("group", "proxy", "fingerprint", "updated"), show="tree headings", selectmode="browse")
-        for key, title, width in (
-            ("#0", "Profile", 230), ("group", "Group", 130),
-            ("proxy", "Proxy", 190), ("fingerprint", "Device identity", 250),
-            ("updated", "Last updated", 160),
-        ):
-            self.tree.heading(key, text=title)
-            self.tree.column(key, width=width, anchor="w")
-        self.tree.pack(side="left", fill="both", expand=True)
-        scroll = ttk.Scrollbar(body, orient="vertical", command=self.tree.yview)
-        scroll.pack(side="right", fill="y")
-        self.tree.configure(yscrollcommand=scroll.set)
-        self.tree.bind("<<TreeviewSelect>>", self._select)
-        self.tree.bind("<Double-1>", lambda _e: self.launch())
-
-        actions = ttk.Frame(root, padding=(14, 6))
-        actions.pack(fill="x")
-        buttons = (
-            ("New profile", self.create), ("Temporary private", self.create_temporary), ("Rename", self.rename),
-            ("Group", self.group), ("Duplicate", self.duplicate),
-            ("Delete", self.delete), ("Private mode", self.private_mode), ("Fingerprint", self.fingerprint),
-            ("Proxy", self.proxy), ("Export config", self.export),
-            ("Import config", self.import_config), ("Encrypted backup", self.backup),
-            ("Restore backup", self.restore), ("App PIN", self.app_pin), ("Lock now", self.lock_now), ("Automation API", self.automation_api), ("Cloud sign in", self.cloud_sign_in), ("Sync profiles", self.cloud_sync), ("Sign out", self.cloud_sign_out), ("Diagnostics", self.diagnostics), ("Check updates", self.check_updates), ("Launch Firefox", self.launch),
-        )
-        for label, command in buttons:
-            ttk.Button(actions, text=label, command=command).pack(side="left", padx=(0, 5), pady=3)
-
+        self.theme, self.layout = appearance.load()
+        self.group_filter: str | None = None
+        self.profiles: list[dict] = []
         self.status = tk.StringVar(value="Ready · profile data is stored locally.")
-        ttk.Label(root, textvariable=self.status, padding=(14, 0, 14, 10)).pack(anchor="w")
+        self.query = tk.StringVar()
+        self.query.trace_add("write", lambda *_: self._draw())
+        self._build()
         self.refresh()
         threading.Thread(target=self._check_updates_quietly, daemon=True).start()
+
+    # ---- screen ----
+    def _build(self) -> None:
+        for child in self.root.winfo_children():
+            child.destroy()
+        c = self.colours = appearance.apply(self.root, self.theme, self.layout)
+        self.root.columnconfigure(2, weight=1); self.root.rowconfigure(0, weight=1)
+        self.side = ttk.Frame(self.root, style="Side.TFrame", padding=(10, 14), width=214)
+        self.side.grid(row=0, column=0, sticky="ns"); self.side.pack_propagate(False)
+        ttk.Frame(self.root, style="Line.TFrame", width=1).grid(row=0, column=1, sticky="ns")
+        main = ttk.Frame(self.root, padding=(18, 14, 18, 10)); main.grid(row=0, column=2, sticky="nsew")
+        main.columnconfigure(0, weight=1); main.rowconfigure(2, weight=1)
+
+        top = ttk.Frame(main); top.grid(row=0, column=0, sticky="ew")
+        self.heading = ttk.Label(top, style="Title.TLabel"); self.heading.pack(side="left")
+        ttk.Button(top, text="+ New profile", style="Primary.TButton", command=self.create).pack(side="right")
+        ttk.Button(top, text="Temporary private", command=self.create_temporary).pack(side="right", padx=8)
+        find = ttk.Frame(main); find.grid(row=1, column=0, sticky="ew", pady=(12, 12)); find.columnconfigure(1, weight=1)
+        ttk.Label(find, text="Search", style="Muted.TLabel").grid(row=0, column=0, padx=(0, 8))
+        ttk.Entry(find, textvariable=self.query).grid(row=0, column=1, sticky="ew")
+
+        self.body = ttk.Frame(main); self.body.grid(row=2, column=0, sticky="nsew")
+        self.body.columnconfigure(0, weight=1); self.body.rowconfigure(0, weight=1)
+        self.tree = self.canvas = None
+        if self.layout == "cards":
+            self.canvas = tk.Canvas(self.body, bg=c["bg"], highlightthickness=0)
+            self.inner = ttk.Frame(self.canvas)
+            self._inner_id = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
+            self.inner.bind("<Configure>", lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+            self.canvas.bind("<Configure>", self._resized)
+            self._columns = 0
+            view = self.canvas
+        else:
+            columns = ("group",) if self.layout == "compact" else ("group", "proxy", "fingerprint", "updated")
+            self.tree = ttk.Treeview(self.body, columns=columns, show="tree headings", selectmode="browse")
+            for key, title, width in (("#0", "Profile", 205), ("group", "Group", 90), ("proxy", "Proxy", 215), ("fingerprint", "Device", 170), ("updated", "Last updated", 140)):
+                if key == "#0" or key in columns:
+                    self.tree.heading(key, text=title, anchor="w"); self.tree.column(key, width=width, minwidth=80, anchor="w")
+            self.tree.tag_configure("odd", background=c["panel"])
+            self.tree.bind("<<TreeviewSelect>>", self._select)
+            self.tree.bind("<Double-1>", lambda e: self.launch() if self.tree.identify_row(e.y) else None)
+            self.tree.bind("<Return>", lambda _e: self.launch())
+            view = self.tree
+        view.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(self.body, orient="vertical", command=view.yview); scroll.grid(row=0, column=1, sticky="ns")
+        view.configure(yscrollcommand=scroll.set)
+
+        actions = ttk.Frame(main); actions.grid(row=3, column=0, sticky="ew", pady=(12, 6))
+        ttk.Button(actions, text="Open in Firefox", style="Primary.TButton", command=self.launch).pack(side="left")
+        for label, command in (("Proxy", self.proxy), ("Fingerprint", self.fingerprint), ("Rename", self.rename), ("Group", self.group), ("Duplicate", self.duplicate)):
+            ttk.Button(actions, text=label, command=command).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="More", command=self._more).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="Delete", style="Danger.TButton", command=self.delete).pack(side="right")
+        ttk.Label(main, textvariable=self.status, style="Muted.TLabel").grid(row=4, column=0, sticky="w")
+
+    def _more(self) -> None:
+        menu = tk.Menu(self.root, tearoff=False)
+        for label, command in (("Private mode on/off", self.private_mode), ("Diagnostics", self.diagnostics), ("Export config", self.export), ("Encrypted backup", self.backup)):
+            menu.add_command(label=label, command=command)
+        menu.tk_popup(self.root.winfo_pointerx(), self.root.winfo_pointery())
+
+    def _draw_side(self) -> None:
+        for child in self.side.winfo_children():
+            child.destroy()
+        def section(text): ttk.Label(self.side, text=text.upper(), style="Section.TLabel").pack(anchor="w", padx=10, pady=(14, 3))
+        def item(text, command, on=False): ttk.Button(self.side, text=text, style="SideOn.TButton" if on else "Side.TButton", command=command).pack(fill="x")
+        ttk.Label(self.side, text="Trickster 3", style="Brand.TLabel").pack(anchor="w", padx=10)
+        section("Groups")
+        item(f"All profiles  {len(self.profiles)}", lambda: self._choose(None), self.group_filter is None)
+        counts: dict[str, int] = {}
+        for profile in self.profiles:
+            name = profile.get("group") or "General"; counts[name] = counts.get(name, 0) + 1
+        names = sorted(counts, key=str.casefold)
+        short = names if len(names) <= 6 else names[:5]
+        if self.group_filter and self.group_filter not in short: short = short[:4] + [self.group_filter]
+        for name in short:
+            item(f"{name[:20]}  {counts.get(name, 0)}", lambda n=name: self._choose(n), self.group_filter == name)
+        if len(names) > 6:
+            def pick():
+                menu = tk.Menu(self.root, tearoff=False)
+                for name in names: menu.add_command(label=f"{name}  ({counts[name]})", command=lambda n=name: self._choose(n))
+                menu.tk_popup(self.root.winfo_pointerx(), self.root.winfo_pointery())
+            item(f"All {len(names)} groups…", pick)
+        section("Cloud sync")
+        item("Sync profiles", self.cloud_sync); item("Sign in", self.cloud_sign_in); item("Sign out", self.cloud_sign_out)
+        section("System")
+        item("Appearance", self.choose_appearance)
+        def tools():
+            menu = tk.Menu(self.root, tearoff=False)
+            for label, command in (("Import config", self.import_config), ("Restore backup", self.restore), ("App PIN", self.app_pin), ("Lock now", self.lock_now), ("Automation API", self.automation_api)):
+                menu.add_command(label=label, command=command)
+            menu.tk_popup(self.root.winfo_pointerx(), self.root.winfo_pointery())
+        item("Tools…", tools); item("Check for updates", self.check_updates)
+
+    def _choose(self, group: str | None) -> None:
+        self.group_filter = group; self._draw_side(); self._draw()
+
+    def choose_appearance(self) -> None:
+        dialog = tk.Toplevel(self.root); dialog.title("Appearance"); dialog.transient(self.root); dialog.resizable(False, False)
+        frame = ttk.Frame(dialog, padding=20); frame.pack()
+        ttk.Label(frame, text="Colours", style="Title.TLabel").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
+        theme, layout = tk.StringVar(value=self.theme), tk.StringVar(value=self.layout)
+        def change():
+            self.theme, self.layout = theme.get(), layout.get()
+            try: appearance.save(self.theme, self.layout)
+            except OSError as exc: messagebox.showerror("Appearance", f"Couldn't save your choice: {exc}", parent=dialog)
+            dialog.destroy(); self._build(); self.refresh()
+        for i, (key, t) in enumerate(appearance.THEMES.items()):
+            cell = ttk.Frame(frame); cell.grid(row=1 + i // 3, column=i % 3, sticky="w", padx=(0, 18), pady=6)
+            swatch = tk.Frame(cell, bg=t["border"], padx=1, pady=1); swatch.pack(anchor="w")
+            for tone in ("bg", "raised", "accent", "text"): tk.Frame(swatch, bg=t[tone], width=32, height=26).pack(side="left")
+            ttk.Radiobutton(cell, text=t["name"], value=key, variable=theme, command=change).pack(anchor="w")
+        ttk.Label(frame, text="Layout", style="Title.TLabel").grid(row=4, column=0, columnspan=3, sticky="w", pady=(16, 8))
+        for i, (key, name) in enumerate(appearance.LAYOUTS.items()):
+            ttk.Radiobutton(frame, text=name, value=key, variable=layout, command=change).grid(row=5, column=i, sticky="w")
 
     def _select(self, _event=None) -> None:
         selected = self.tree.selection()
         self.selected_id = selected[0] if selected else None
+
+    @staticmethod
+    def _proxy_text(profile: dict) -> str:
+        proxy = profile.get("settings", {}).get("proxy") or {}
+        text = f"{proxy.get('type', 'proxy')}://{proxy.get('host', '')}:{proxy.get('port', '')}" if proxy else "No proxy"
+        return text + (" · authentication unavailable" if profile.get("proxy_auth_status") else "")
+
+    def _draw(self) -> None:
+        words = self.query.get().strip().casefold()
+        shown = [p for p in self.profiles if (self.group_filter is None or (p.get("group") or "General") == self.group_filter)
+                 and (not words or words in f"{p['name']} {p.get('group', '')} {p.get('client', '')}".casefold())]
+        self.heading.configure(text=self.group_filter or "All profiles")
+        # A profile you can't see must never be the one a button acts on.
+        if self.selected_id not in {p["id"] for p in shown}: self.selected_id = None
+        if self.canvas is not None:
+            self._draw_cards(shown); return
+        self.tree.delete(*self.tree.get_children())
+        for i, profile in enumerate(shown):
+            fp = profile.get("platform_fingerprints", {}).get(self.platform, {}).get("fingerprint") or profile.get("fingerprint", {})
+            values = (profile.get("group", "General"),) if self.layout == "compact" else (profile.get("group", "General"), self._proxy_text(profile),
+                fp.get("device_model") or "Native Firefox identity", str(profile.get("updated_at", "")).replace("T", " ")[:16])
+            self.tree.insert("", "end", iid=profile["id"], text="  " + profile["name"], values=values, tags=("odd",) if i % 2 else ())
+        if self.selected_id: self.tree.selection_set(self.selected_id); self.tree.see(self.selected_id)
+
+    def _resized(self, event) -> None:
+        self.canvas.itemconfigure(self._inner_id, width=event.width)
+        if max(1, event.width // 250) != self._columns: self._draw()
+
+    def _draw_cards(self, shown: list[dict]) -> None:
+        c = self.colours
+        for child in self.inner.winfo_children(): child.destroy()
+        for old in range(12): self.inner.columnconfigure(old, weight=0, uniform="")
+        self._columns = max(1, self.canvas.winfo_width() // 250)
+        for i in range(self._columns): self.inner.columnconfigure(i, weight=1, uniform="card")
+        self.cards: dict[str, tk.Frame] = {}
+        for i, profile in enumerate(shown[:300]):
+            pid = profile["id"]
+            card = tk.Frame(self.inner, bg=c["panel"], highlightthickness=2, highlightbackground=c["border"], highlightcolor=c["accent"], padx=14, pady=12, takefocus=True)
+            card.grid(row=i // self._columns, column=i % self._columns, sticky="nsew", padx=(0, 12), pady=(0, 12)); self.cards[pid] = card
+            def label(text, colour, font): return tk.Label(card, text=text, bg=c["panel"], fg=colour, font=font, anchor="w", justify="left", wraplength=200)
+            label(profile["name"], c["text"], (appearance.FONT, 11, "bold")).pack(fill="x")
+            label(profile.get("group") or "General", c["accent"], (appearance.FONT, 9)).pack(fill="x", pady=(2, 8))
+            label(self._proxy_text(profile), c["muted"], (appearance.FONT, 9)).pack(fill="x")
+            label("Updated " + str(profile.get("updated_at", ""))[:10], c["muted"], (appearance.FONT, 9)).pack(fill="x")
+            for widget in (card, *card.winfo_children()):
+                widget.bind("<Button-1>", lambda _e, x=pid: self._pick_card(x)); widget.bind("<Double-1>", lambda _e, x=pid: (self._pick_card(x), self.launch()))
+            card.bind("<FocusIn>", lambda _e, x=pid: self._pick_card(x)); card.bind("<Return>", lambda _e: self.launch())
+        if len(shown) > 300:
+            ttk.Label(self.inner, text=f"Showing 300 of {len(shown)}. Search or choose a group to narrow it down.", style="Muted.TLabel").grid(row=1000, column=0, columnspan=self._columns, sticky="w")
+        if self.selected_id in self.cards: self._pick_card(self.selected_id)
+        for widget in (self.canvas, self.inner, *(w for card in self.cards.values() for w in (card, *card.winfo_children()))):
+            widget.bind("<MouseWheel>", self._wheel); widget.bind("<Button-4>", self._wheel); widget.bind("<Button-5>", self._wheel)
+
+    def _wheel(self, event) -> None:
+        if self.inner.winfo_height() <= self.canvas.winfo_height(): return
+        up = event.num == 4 or event.delta > 0
+        self.canvas.yview_scroll(-2 if up else 2, "units")
+
+    def _pick_card(self, profile_id: str) -> None:
+        for pid, card in self.cards.items():
+            card.configure(highlightbackground=self.colours["accent" if pid == profile_id else "border"])
+        self.selected_id = profile_id
 
     def _profile(self):
         if not self.selected_id:
@@ -93,23 +241,10 @@ class TricksterWindow:
             return None
 
     def refresh(self) -> None:
-        selected = self.selected_id
-        self.tree.delete(*self.tree.get_children())
-        profiles = list_profiles()
-        for profile in profiles:
-            settings = profile.get("settings", {})
-            proxy = settings.get("proxy") or {}
-            proxy_text = f"{proxy.get('type', 'proxy')}://{proxy.get('host', '')}:{proxy.get('port', '')}" if proxy else "Direct"
-            if profile.get("proxy_auth_status"):
-                proxy_text += " · authentication unavailable"
-            platform_config = profile.get("platform_fingerprints", {}).get(self.platform, {})
-            fp = platform_config.get("fingerprint") or profile.get("fingerprint", {})
-            device = fp.get("device_model") or "Native Firefox identity"
-            updated = str(profile.get("updated_at", "")).replace("T", " ")[:16]
-            self.tree.insert("", "end", iid=profile["id"], values=(profile.get("group", "General"), proxy_text, device, updated), text=profile["name"])
-        if selected and self.tree.exists(selected):
-            self.tree.selection_set(selected)
-        self.status.set(f"Trickster {VERSION} · build {BUILD_NUMBER} · {len(profiles)} profile(s) · {self.platform.title()}")
+        self.profiles = list_profiles()
+        if self.group_filter and all((p.get("group") or "General") != self.group_filter for p in self.profiles): self.group_filter = None
+        self._draw_side(); self._draw()
+        self.status.set(f"Trickster {VERSION} · build {BUILD_NUMBER} · {len(self.profiles)} profile(s) · {self.platform.title()}")
 
     def create(self) -> None:
         name = simpledialog.askstring("New profile", "Profile name:", parent=self.root)

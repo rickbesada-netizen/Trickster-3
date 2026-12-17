@@ -81,6 +81,7 @@ open class LockActivity : AppCompatActivity() {
     private lateinit var msg: android.widget.TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Look.use(this)
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setBackgroundColor(Ui.BG)

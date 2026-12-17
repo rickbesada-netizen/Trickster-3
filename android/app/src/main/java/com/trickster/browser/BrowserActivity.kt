@@ -81,6 +81,7 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var browserLibrary: BrowserLibrary
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Look.use(this)
         super.onCreate(savedInstanceState)
         // Only a fresh launch from the unlocked app skips the lock; a restored screen never does.
         if (savedInstanceState == null && intent.getBooleanExtra(AppLock.EXTRA_UNLOCKED, false)) AppLock.markUnlocked()
