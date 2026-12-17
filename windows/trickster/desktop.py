@@ -470,7 +470,8 @@ def _taskbar_icon(window: Any) -> None:
         from System import Action
         from System.Drawing import Icon
         form = window.native
-        icon = Icon(str(Path(__file__).with_name("app.ico")))
+        here = Path(__file__).resolve()
+        icon = Icon(str(next(p for p in (here.with_name("app.ico"), here.parents[1] / "app.ico") if p.is_file())))
         form.Invoke(Action(lambda: setattr(form, "Icon", icon)))
         window.icon_set = True
     except Exception as exc:   # only cosmetic
