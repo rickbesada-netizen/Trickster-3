@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; connect-src *">
+<title>Trickster 3</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="gate" id="lock" hidden>
+  <form class="card-box" id="lock-form">
+    <span class="glyph big"></span><h1>Trickster 3 is locked</h1>
+    <label class="field"><span>App PIN</span><input type="password" id="lock-pin" autocomplete="off"></label>
+    <p class="note bad" id="lock-note" role="alert"></p>
+    <button class="btn primary wide">Unlock</button>
+  </form>
+</div>
+<div class="shell" id="shell" hidden>
+  <nav class="side" id="side" aria-label="Menu"></nav>
+  <main class="main">
+    <header class="top"><div class="crumb">Dashboard / Browser Profile / <strong id="crumb"></strong></div></header>
+    <div class="bar">
+      <button class="btn primary" id="new">+ New profile</button>
+      <button class="btn" id="temp" title="Erased when you close it">Temporary private</button>
+      <input class="input search" id="search" type="search" placeholder="Search NO., name, client or notes…" aria-label="Search profiles">
+    </div>
+    <div class="bar slim">
+      <label class="byno"><span>Open by NO.</span><input class="input mono" id="byno" placeholder="e.g. 14  or  3-8  or  1,5,20-25"></label>
+      <button class="btn primary small" id="byno-go">Open</button>
+      <span class="grow"></span>
+      <span class="muted mono" id="open-count"></span>
+      <button class="btn danger small" id="close-all">Close all</button>
+    </div>
+    <div class="bar slim picked" id="picked" hidden>
+      <span class="muted mono" id="picked-count"></span>
+      <button class="btn primary small" id="picked-open">Open selected</button>
+      <button class="btn danger small" id="picked-close">Close selected</button>
+      <button class="btn small" id="picked-group">Add to group</button>
+      <span class="grow"></span>
+      <button class="btn small" id="picked-clear">Clear selection</button>
+    </div>
+    <div class="list" id="list" tabindex="-1"></div>
+    <footer class="foot"><span class="dot" id="dot"></span><span id="status" role="status">Ready.</span><span class="right" id="count"></span></footer>
+  </main>
+</div>
+<div id="layer"></div>
+<script src="app.js"></script>
+</body>
+</html>

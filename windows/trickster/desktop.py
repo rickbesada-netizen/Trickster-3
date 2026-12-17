@@ -1,0 +1,465 @@
+"""The Windows and macOS app: a small native window around the web-style screen in web/.
+
+The screen calls Api.call(name, args). Everything that happens on its own (a profile closing, a
+message) is collected here and picked up by the screen's regular "pulse".
+"""
+from __future__ import annotations
+
+import os
+import platform
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+from . import appearance, guard, profiles as store
+from .api_server import start_api_server
+from .backups import create_backup, restore_backup
+from .cloud_sync import CloudSync
+from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
+from .launcher import launch_firefox, open_firefox
+from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
+from .updater import UpdateError, available_update, download, open_installer
+from .version import BUILD_NUMBER, VERSION
+
+WEB = Path(__file__).with_name("web")
+QUIET_DAYS = 14
+MAX_AT_ONCE = 10
+_UNLOCKED_ONLY_EXCEPTIONS = {"boot", "unlock", "pulse", "quit", "stay"}
+
+
+class Problem(Exception):
+    """A message to show as it is."""
+
+
+def numbered(items: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any]]]:
+    """NO. 1, 2, 3… Account profiles come first in Trickster 2's order, then the ones made on this computer."""
+    account = sorted((p for p in items if p.get("cloud_id")), key=lambda p: p["cloud_id"])
+    local = sorted((p for p in items if not p.get("cloud_id")), key=lambda p: (str(p.get("created_at", "")), p["id"]))
+    return list(enumerate(account + local, start=1))
+
+
+def check_proxy(proxy: dict[str, Any] | None, password: str | None) -> str:
+    """Asks an outside service which address it sees."""
+    handler: dict[str, str] = {}
+    if proxy:
+        if proxy.get("type") not in ("http", "https", "ssl"):
+            raise Problem("SOCKS proxies can't be checked here. Open the profile to test it.")
+        login = f"{urllib.parse.quote(proxy['username'], safe='')}:{urllib.parse.quote(password or '', safe='')}@" if proxy.get("username") else ""
+        address = f"http://{login}{proxy['host']}:{proxy['port']}"
+        handler = {"http": address, "https": address}
+    began = time.monotonic()
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler(handler)).open("https://api.ipify.org", timeout=20) as response:
+            seen = response.read(100).decode("ascii", "replace").strip()
+    except OSError as exc:
+        raise Problem(("The proxy didn't work, so websites won't load in this profile." if proxy else "No connection.") + f" ({exc})") from exc
+    lead = "The proxy works." if proxy else "No proxy is set, so this is your own address."
+    return f"{lead} Websites see {seen}. Took {int((time.monotonic() - began) * 1000)} ms."
+
+
+class Api:
+    """Only call() is visible to the screen; pywebview ignores names that start with an underscore."""
+
+    def __init__(self) -> None:
+        self._window: Any = None
+        self._cloud = CloudSync()
+        self._locked = has_app_pin()
+        self._platform = "windows" if platform.system() == "Windows" else "macos"
+        self._open: dict[str, tuple[Callable[[], bool], Callable[[], None]]] = {}
+        self._opening: set[str] = set()
+        self._events: list[dict[str, Any]] = []
+        self._lock = threading.RLock()
+        self._server: Any = None
+        self._token = ""
+        self._leaving = False
+        self._update: dict[str, Any] | None = None
+        self._used: set[str] = set()
+        guard.on_closed = lambda name, reason: self._say(
+            f"{name} was closed because {reason}. Open it again to carry on. The filter will be back on.", "filter")
+
+    def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+        self._used.add(str(name))
+        action = getattr(self, "_do_" + str(name), None)
+        if action is None:
+            return {"error": f"Unknown action: {name}"}
+        if self._locked and name not in _UNLOCKED_ONLY_EXCEPTIONS:
+            return {"error": "Trickster is locked."}
+        try:
+            return {"ok": action(**(args or {}))}
+        except (Problem, UpdateError) as exc:
+            return {"error": str(exc)}
+        except Exception as exc:  # the screen shows it instead of failing silently
+            return {"error": str(exc) or type(exc).__name__}
+
+    # ---- helpers ----
+    def _say(self, text: str, kind: str = "info") -> None:
+        with self._lock:
+            self._events.append({"kind": kind, "text": text})
+
+    def _proxy_of(self, profile: dict[str, Any]) -> dict[str, Any] | None:
+        own = profile.get("platform_fingerprints", {}).get(self._platform, {}).get("settings", {}).get("proxy")
+        return own or profile.get("settings", {}).get("proxy") or None
+
+    def _running(self) -> list[str]:
+        with self._lock:
+            for key in [k for k, (alive, _close) in self._open.items() if not alive()]:
+                self._open.pop(key)
+            return sorted(set(self._open) | self._opening)
+
+    def _edit(self, id: str, **changes: Any) -> None:
+        profile = store.load_profile(id)
+        profile.update(changes)
+        store.save_profile(profile)
+
+    def _row(self, number: int, p: dict[str, Any]) -> dict[str, Any]:
+        own = p.get("platform_fingerprints", {}).get(self._platform, {})
+        settings = {**p.get("settings", {}), **own.get("settings", {})}
+        proxy = self._proxy_of(p)
+        last = p.get("last_opened") or 0
+        return {
+            "id": p["id"], "number": number, "name": p["name"], "group": p.get("group") or "General", "client": p.get("client") or "",
+            "start_url": p.get("start_url") or "", "notes": p.get("notes") or "", "pinned": bool(p.get("pinned")), "last": last,
+            "attention": bool(last) and time.time() * 1000 - last > QUIET_DAYS * 86_400_000,
+            "device": (own.get("fingerprint") or p.get("fingerprint") or {}).get("device_model") or "Native Firefox",
+            "locale": " · ".join(str(x) for x in (settings.get("locale"), settings.get("timezone_id")) if x),
+            "proxy": {k: proxy.get(k) or "" for k in ("type", "host", "port", "username")} if proxy else None,
+            "warning": p.get("proxy_auth_status") or "", "private": bool(settings.get("private_browsing")), "temporary": bool(settings.get("temporary")),
+            "account": bool(p.get("cloud_id")),
+        }
+
+    # ---- start and state ----
+    def _do_boot(self) -> dict[str, Any]:
+        theme, layout = appearance.load()
+        return {"locked": self._locked, "theme": theme, "layout": layout, "themes": appearance.THEMES, "layouts": appearance.LAYOUTS,
+                "version": VERSION, "build": BUILD_NUMBER, "system": "Windows" if self._platform == "windows" else "macOS"}
+
+    def _do_state(self) -> dict[str, Any]:
+        try:
+            email = self._cloud.email if self._cloud.signed_in() else ""
+        except Exception:
+            email = ""
+        return {"profiles": [self._row(n, p) for n, p in numbered(store.list_profiles())], "open": self._running(), "email": email,
+                "pin": has_app_pin(), "api": self._server is not None}
+
+    def _do_pulse(self) -> dict[str, Any]:
+        with self._lock:
+            events, self._events = self._events, []
+        return {"open": self._running(), "events": events}
+
+    # ---- profiles ----
+    def _do_create(self, name: str) -> str:
+        return store.create_profile(name)["id"]
+
+    def _do_temporary(self) -> None:
+        profile = store.create_profile("Temporary private profile")
+        profile["settings"].update(temporary=True, private_browsing=True)
+        store.save_profile(profile)
+        self._start(profile["id"])
+
+    def _do_rename(self, id: str, name: str) -> None:
+        if not name.strip():
+            raise Problem("Give the profile a name.")
+        self._edit(id, name=name.strip()[:120])
+
+    def _do_client(self, id: str, client: str) -> None:
+        self._edit(id, client=client.strip()[:80])
+
+    def _do_notes(self, id: str, notes: str) -> None:
+        self._edit(id, notes=notes.strip()[:5000])
+
+    def _do_pin(self, id: str, on: bool) -> None:
+        self._edit(id, pinned=bool(on))
+
+    def _do_group(self, ids: list[str], group: str) -> None:
+        for id in ids:
+            self._edit(id, group=group.strip()[:80] or "General")
+
+    def _do_private(self, id: str, on: bool) -> None:
+        profile = store.load_profile(id)
+        profile.setdefault("settings", {})["private_browsing"] = bool(on)
+        store.save_profile(profile)
+
+    def _do_duplicate(self, id: str) -> str:
+        return store.duplicate_profile(id)["id"]
+
+    def _do_delete(self, id: str) -> None:
+        if id in self._running():
+            raise Problem("Close this profile before deleting it.")
+        if store.load_profile(id).get("cloud_id"):
+            self._cloud.forget(id)
+        store.delete_profile(id)
+
+    # ---- proxy and start page ----
+    def _do_connection(self, id: str) -> dict[str, Any]:
+        profile = store.load_profile(id)
+        proxy = self._proxy_of(profile) or {}
+        return {"type": proxy.get("type") or "http", "host": proxy.get("host") or "", "port": proxy.get("port") or "", "username": proxy.get("username") or "",
+                "password": get_proxy_password(id) or "", "start_url": profile.get("start_url") or ""}
+
+    def _do_set_connection(self, id: str, type: str, host: str, port: str, username: str, password: str, start_url: str) -> None:
+        profile = store.load_profile(id)
+        start = start_url.strip()
+        if start and not re.match(r"https?://", start, re.I):
+            start = "https://" + start
+        host, username, proxy = host.strip(), username.strip(), None
+        if host:
+            if not re.fullmatch(r"[A-Za-z0-9._:\[\]-]+", host):
+                raise Problem("Enter only the proxy's host, such as proxy.example.com.")
+            if not str(port).strip().isdigit() or not 1 <= int(port) <= 65535:
+                raise Problem("The port must be a number between 1 and 65535.")
+            if type not in ("http", "socks4", "socks5"):
+                raise Problem("Choose HTTP, SOCKS4 or SOCKS5.")
+            if type != "http" and (username or password):
+                raise Problem("SOCKS proxies with a login don't work in Firefox. Use HTTP instead.")
+            if password and not username:
+                raise Problem("Enter the proxy username as well as its password.")
+            proxy = {"type": type, "host": host, "port": int(port), "username": username or None, "password_ref": id if password else None}
+        elif str(port).strip() or username or password:
+            raise Problem("Enter the proxy's host, or clear the other proxy boxes for no proxy.")
+        if proxy and password:
+            set_proxy_password(id, password)
+        else:
+            delete_proxy_password(id)
+        profile.setdefault("settings", {})["proxy"] = proxy
+        own = profile.get("platform_fingerprints", {}).get(self._platform, {}).get("settings", {})
+        if own.get("proxy"):
+            own["proxy"] = proxy   # otherwise the older one kept for this system would still win
+        profile["start_url"] = start
+        profile.pop("proxy_auth_status", None)
+        store.save_profile(profile)
+
+    def _do_check(self, id: str) -> str:
+        return check_proxy(self._proxy_of(store.load_profile(id)), get_proxy_password(id))
+
+    # ---- opening and closing ----
+    def _start(self, id: str) -> None:
+        with self._lock:
+            if id in self._running():
+                raise Problem("This profile is already open.")
+            self._opening.add(id)
+        try:
+            profile = store.load_profile(id)
+            temporary = bool(profile.get("settings", {}).get("temporary"))
+            if (self._proxy_of(profile) or {}).get("password_ref"):
+                if temporary:
+                    raise Problem("Temporary profiles can't use a proxy with a login.")
+                driver = launch_firefox(profile)
+                process = driver.service.process
+                data_dir = store.profile_path(id) / "firefox-data"
+                entry = (lambda: process.poll() is None and guard.in_use(data_dir), driver.quit)
+                with self._lock:
+                    self._open[id] = entry
+                try:
+                    driver.get(profile.get("start_url") or "about:blank")
+                except Exception as exc:
+                    self._say(f"{profile['name']} is open, but its start page didn't load: {str(exc).splitlines()[0]}", "bad")
+            else:
+                process = open_firefox(profile)
+                with self._lock:
+                    self._open[id] = (lambda: process.poll() is None, lambda: guard.stop_process(process))
+                if temporary:
+                    threading.Thread(target=self._erase_after, args=(process, id), daemon=True).start()
+            if not temporary:
+                self._edit(id, last_opened=int(time.time() * 1000))
+        finally:
+            with self._lock:
+                self._opening.discard(id)
+
+    def _erase_after(self, process: subprocess.Popen, id: str) -> None:
+        process.wait()
+        time.sleep(1)
+        try:
+            store.delete_profile(id)
+        except Exception:
+            store.cleanup_temporary_profiles()
+        self._say("The temporary private profile was erased.", "refresh")
+
+    def _do_open(self, ids: list[str]) -> str:
+        running = set(self._running())
+        waiting = [id for id in dict.fromkeys(ids) if id not in running]
+        if not waiting:
+            raise Problem("Already open." if len(ids) == 1 else "Those profiles are already open.")
+        if len(waiting) > MAX_AT_ONCE:
+            raise Problem(f"That's {len(waiting)} profiles. Open up to {MAX_AT_ONCE} at a time.")
+        if len(waiting) == 1:
+            self._start(waiting[0])
+            return "Opened."
+        failed = []
+        for id in waiting:
+            try:
+                self._start(id)
+            except Exception as exc:
+                failed.append(f"{store.load_profile(id)['name']}: {exc}")
+        if failed:
+            raise Problem(f"Opened {len(waiting) - len(failed)} of {len(waiting)}. " + " ".join(failed)[:500])
+        return f"Opened {len(waiting)} profiles."
+
+    def _do_close(self, ids: list[str] | None = None) -> int:
+        with self._lock:
+            closing = [close for id, (_alive, close) in self._open.items() if ids is None or id in ids]
+        threads = [threading.Thread(target=close, daemon=True) for close in closing]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(15)
+        return len(threads)
+
+    # ---- account ----
+    def _do_sign_in(self, email: str, password: str) -> dict[str, int]:
+        self._cloud.sign_in(email.strip(), password)
+        return self._cloud.sync_profiles()
+
+    def _do_pull(self) -> dict[str, int]:
+        return self._cloud.sync_profiles()
+
+    def _do_sign_out(self) -> None:
+        self._cloud.sign_out()
+
+    # ---- files ----
+    def _pick(self, save: bool, kind: str, name: str = "") -> str | None:
+        import webview
+        types = {"json": ("Trickster profile (*.json)",), "t3backup": ("Encrypted Trickster backup (*.t3backup)",)}[kind]
+        chosen = self._window.create_file_dialog(webview.SAVE_DIALOG if save else webview.OPEN_DIALOG, save_filename=name, file_types=types)
+        if not chosen:
+            return None
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        return path if path.lower().endswith("." + kind) or not save else f"{path}.{kind}"
+
+    @staticmethod
+    def _file_name(profile: dict[str, Any], kind: str) -> str:
+        return (re.sub(r"[^\w .-]", "_", profile["name"]).strip(" .")[:80] or "profile") + "." + kind
+
+    def _do_export(self, id: str) -> str | None:
+        path = self._pick(True, "json", self._file_name(store.load_profile(id), "json"))
+        return path and str(store.export_profile(id, path))
+
+    def _do_import(self) -> str | None:
+        path = self._pick(False, "json")
+        return path and store.import_profile(path)["id"]
+
+    def _do_backup(self, id: str, password: str) -> str | None:
+        if len(password) < 10:
+            raise Problem("Use at least 10 characters for the backup password.")
+        if id in self._running():
+            raise Problem("Close this profile before backing it up.")
+        path = self._pick(True, "t3backup", self._file_name(store.load_profile(id), "t3backup"))
+        return path and str(create_backup(id, path, password))
+
+    def _do_restore(self, password: str) -> str | None:
+        path = self._pick(False, "t3backup")
+        return path and restore_backup(path, password)["name"]
+
+    def _do_folder(self) -> None:
+        store.PROFILE_ROOT.mkdir(parents=True, exist_ok=True)
+        if self._platform == "windows":
+            os.startfile(str(store.PROFILE_ROOT))  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["open", str(store.PROFILE_ROOT)])
+
+    # ---- system ----
+    def _do_look(self, theme: str, layout: str) -> None:
+        if theme not in appearance.THEMES or layout not in appearance.LAYOUTS:
+            raise Problem("Unknown look.")
+        appearance.save(theme, layout)
+
+    def _do_unlock(self, pin: str) -> None:
+        if not verify_app_pin(pin):
+            time.sleep(1)
+            raise Problem("That PIN isn't right.")
+        self._locked = False
+
+    def _do_lock(self) -> None:
+        if not has_app_pin():
+            raise Problem("Set an app PIN first.")
+        self._locked = True
+
+    def _do_set_pin(self, pin: str, again: str) -> None:
+        if has_app_pin():
+            raise Problem("A PIN is already set.")
+        if pin != again:
+            raise Problem("The two PINs don't match.")
+        set_app_pin(pin)
+
+    def _do_remove_pin(self, pin: str) -> None:
+        if not verify_app_pin(pin):
+            time.sleep(1)
+            raise Problem("That PIN isn't right.")
+        remove_app_pin()
+
+    def _do_api(self, on: bool) -> dict[str, Any]:
+        if on and self._server is None:
+            self._server, self._token = start_api_server()
+        elif not on and self._server is not None:
+            self._server.shutdown(); self._server.server_close(); self._server = None
+        return {"on": self._server is not None, "address": "http://127.0.0.1:8765", "token": self._token if self._server else ""}
+
+    def _do_classic(self) -> None:
+        """The older window, which still has the fingerprint and diagnostics screens."""
+        if guard.open_count():
+            raise Problem("Close your open profiles first.")
+        command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).parents[1] / "run_gui.py")]
+        subprocess.Popen([*command, "--classic"], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+
+    def _do_update_check(self) -> dict[str, Any]:
+        self._update = available_update()
+        return {"build": BUILD_NUMBER, "newest": self._update["build"] if self._update else BUILD_NUMBER}
+
+    def _do_update_install(self) -> str:
+        if not self._update:
+            raise Problem("Check for updates first.")
+        path = download(self._update)
+        try:
+            open_installer(path)
+        except OSError as exc:
+            raise Problem(f"The installer didn't start ({exc}). You can open it yourself: {path}") from exc
+        if self._platform == "windows":   # it can't replace Trickster while it is running
+            threading.Timer(1.0, self._do_quit).start()
+            return "Trickster is closing so the installer can finish."
+        return "Quit Trickster, then drag the new version into Applications."
+
+    def _do_quit(self) -> None:
+        self._leaving = True
+        guard.close_all()
+        if self._window is not None:
+            self._window.destroy()
+
+    def _closing(self) -> bool:
+        """Profiles can't stay open without the filter watcher, so ask before closing them too."""
+        if self._leaving or not guard.open_count():
+            return True
+        self._say(str(guard.open_count()), "confirm_close")
+        return False
+
+
+def _smoke(api: Api, window: Any, result: Path) -> None:
+    """Used by the build: proves that the packaged app really shows its screen, then closes it."""
+    end, text = time.time() + 75, ""
+    while time.time() < end:
+        time.sleep(1)
+        if {"boot", "state", "pulse"} <= api._used:
+            text = str(window.evaluate_js("document.querySelector('#crumb').textContent + ' | ' + document.querySelector('#count').textContent + ' | ' + getComputedStyle(document.body).backgroundColor"))
+            break
+    result.write_text(("ok " + text) if "Profile List" in text else f"failed: {sorted(api._used)} {text}", encoding="utf-8")
+    api._do_quit()
+
+
+def main() -> None:
+    import webview
+    store.cleanup_temporary_profiles()
+    api = Api()
+    look = appearance.THEMES[appearance.load()[0]]
+    window = webview.create_window("Trickster 3", url=str(WEB / "index.html"), js_api=api, width=1280, height=820, min_size=(940, 600),
+                                   background_color=look["bg"], text_select=True)
+    api._window = window
+    window.events.closing += api._closing
+    smoke = os.environ.get("TRICKSTER_SMOKE_FILE")
+    if smoke:
+        threading.Thread(target=_smoke, args=(api, window, Path(smoke)), daemon=True).start()
+    webview.start(gui="edgechromium" if platform.system() == "Windows" else None)
+    guard.close_all()

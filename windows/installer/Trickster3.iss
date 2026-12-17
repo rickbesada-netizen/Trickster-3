@@ -10,6 +10,7 @@ OutputBaseFilename=Trickster-3-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\app.ico
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 UninstallDisplayIcon={app}\Trickster3.exe

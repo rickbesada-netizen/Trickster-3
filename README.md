@@ -79,3 +79,9 @@ Every profile on every platform has the adult-site filter, including private win
   profiles report to it (`guard.py`) so it doesn't close their Firefox windows.
 
 The lists in `content_filter.py` and the Android `background.js` must stay the same; a test checks this.
+
+## Windows and macOS screen
+
+`windows/trickster/desktop.py` opens a native window (pywebview) around the screen in `windows/trickster/web/`, the same approach as Trickster 2.
+The screen calls `Api.call(name, args)`. The older window (`run_gui.py --classic`) is kept for the fingerprint and diagnostics screens, and as a
+fallback if the new one can't start. The build opens the finished app on both systems before it is published.

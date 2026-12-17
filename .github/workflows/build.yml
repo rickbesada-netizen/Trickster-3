@@ -43,7 +43,17 @@ jobs:
         run: Set-Content -Path trickster/_build.py -Value "BUILD_NUMBER = $env:BUILD_NUMBER"
       - name: Build Windows executable
         working-directory: windows
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name Trickster3 --add-data "trickster/device-catalogue.json;trickster" --add-data "trickster/cloud_config.json;trickster" --collect-all keyring run_gui.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --icon app.ico --add-data "trickster/web;trickster/web" --name Trickster3 --add-data "trickster/device-catalogue.json;trickster" --add-data "trickster/cloud_config.json;trickster" --collect-all keyring run_gui.py
+      - name: Open the finished app to prove its screen works
+        working-directory: windows
+        shell: pwsh
+        env:
+          TRICKSTER_SMOKE_FILE: smoke.txt
+        run: |
+          $app = Start-Process dist/Trickster3.exe -PassThru
+          if (-not $app.WaitForExit(120000)) { $app.Kill(); throw "The app did not finish" }
+          $result = Get-Content smoke.txt -Raw; Write-Output "smoke: $result"
+          if ($result -notmatch '^ok') { exit 1 }
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
       - name: Build Windows installer
@@ -87,7 +97,14 @@ jobs:
         run: echo "BUILD_NUMBER = $BUILD_NUMBER" > trickster/_build.py
       - name: Build macOS app
         working-directory: windows
-        run: python -m PyInstaller --noconfirm --clean --windowed --name Trickster3 --add-data "trickster/device-catalogue.json:trickster" --add-data "trickster/cloud_config.json:trickster" --collect-all keyring run_gui.py
+        run: python -m PyInstaller --noconfirm --clean --windowed --icon app.icns --add-data "trickster/web:trickster/web" --name Trickster3 --add-data "trickster/device-catalogue.json:trickster" --add-data "trickster/cloud_config.json:trickster" --collect-all keyring run_gui.py
+      - name: Open the finished app to prove its screen works
+        working-directory: windows
+        env:
+          TRICKSTER_SMOKE_FILE: smoke.txt
+        run: |
+          perl -e 'alarm 120; exec @ARGV' dist/Trickster3.app/Contents/MacOS/Trickster3 || true
+          echo "smoke: $(cat smoke.txt)"; grep -q '^ok' smoke.txt
       - name: Package DMG
         working-directory: windows
         run: hdiutil create -volname "Trickster 3" -srcfolder dist/Trickster3.app -ov -format UDZO dist/Trickster-3-macOS.dmg
