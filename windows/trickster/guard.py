@@ -15,7 +15,10 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from . import content_filter
+
 CHANGED = "the StrictBlocker filter was changed"
+RULES = "StrictBlocker now blocks more sites"
 ADDON = "an add-on that can bypass the StrictBlocker filter was turned on"
 _PREF = re.compile(r'^user_pref\("(network\.proxy\.(?:type|autoconfig_url))", (.*)\);\s*$', re.M)
 
@@ -63,6 +66,8 @@ class Watch:
         self.prefs = data_dir / "prefs.js"
         self.first = _stamp(self.prefs)   # the file from last time, until Firefox writes a new one
         self.reason: str | None = None
+        self.rules: content_filter.Rules | None = None   # what this window was opened with
+        self.next_report = 0.0
 
     def problem(self) -> str | None:
         if _bypass_addons(self.data_dir):
@@ -79,11 +84,21 @@ class Watch:
             url = ""
         return None if values.get("network.proxy.type") == "2" and url == self.filter_url else CHANGED
 
+    def report(self) -> str | None:
+        """Every 10 seconds: tells StrictBlocker the filter is on, and picks up stricter rules."""
+        if self.rules is None or time.monotonic() < self.next_report:
+            return None
+        if content_filter.your_rules().stricter_than(self.rules):
+            return RULES   # checked again next second, then the profile closes
+        content_filter.tell_strictblocker(self.data_dir)
+        self.next_report = time.monotonic() + 10
+        return None
+
     def run(self, every: float = 1.0) -> None:
         bad = 0
         try:
             while self.alive():
-                found = self.problem()
+                found = self.problem() or self.report()
                 bad = bad + 1 if found else 0
                 if bad >= 2:   # twice in a row, so a half-saved file never closes anything
                     self.reason = found
@@ -97,9 +112,9 @@ class Watch:
                 _open.pop(id(self), None)
 
 
-def watch(profile: dict[str, Any], data_dir: Path, filter_url: str, first: int, alive, close) -> Watch:
+def watch(profile: dict[str, Any], data_dir: Path, filter_url: str, first: int, alive, close, rules=None) -> Watch:
     item = Watch(str(profile.get("name", "Profile")), data_dir, filter_url, alive, close)
-    item.first = first
+    item.first, item.rules = first, rules
     with _lock:
         _open[id(item)] = item
     threading.Thread(target=item.run, name="strictblocker-guard", daemon=True).start()

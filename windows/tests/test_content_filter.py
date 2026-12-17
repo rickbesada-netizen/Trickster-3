@@ -2,6 +2,8 @@ import http.server
 import json
 import os
 import re
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -42,11 +44,31 @@ class ListTests(unittest.TestCase):
     def test_strictblocker_sites_are_remembered_when_it_is_closed(self):
         opener = mock.MagicMock()
         opener.open.return_value.__enter__.return_value.read.return_value = json.dumps(
-            {"blockDomains": ["https://www.Example.org/page", "bad value", "casino.test"]}).encode()
+            {"blockDomains": ["https://www.Example.org/page", "bad value", "casino.test"], "webFilterEnabled": True, "allowedSites": ["ok.test"]}).encode()
         with mock.patch.object(content_filter.urllib.request, "build_opener", return_value=opener):
-            self.assertEqual(content_filter.your_blocked_sites(), ["casino.test", "example.org"])
+            expected = content_filter.Rules(["casino.test", "example.org"], ["ok.test"])
+            self.assertEqual(content_filter.your_rules(), expected)
             opener.open.side_effect = OSError("closed")
-            self.assertEqual(content_filter.your_blocked_sites(), ["casino.test", "example.org"])
+            self.assertEqual(content_filter.your_rules(), expected)
+            (Path(content_filter.profiles.PROFILE_ROOT).parent / "strictblocker-sites.json").write_text('["old.test"]')
+            self.assertEqual(content_filter.your_rules(), content_filter.Rules(["old.test"]))
+
+    def test_only_stricter_rules_count(self):
+        R = content_filter.Rules
+        for new, old in ((R(["a.test"]), R()), (R([], ["a.test"]), R()), (R([], []), R([], ["a.test"]))):
+            self.assertTrue(new.stricter_than(old)); self.assertFalse(old.stricter_than(new))
+        self.assertFalse(R(["a.test"], ["b.test"]).stricter_than(R(["a.test"], ["b.test"])))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node to run the rule script")
+    def test_the_rule_script(self):
+        def blocked(rules, host):
+            code = content_filter.script(None, rules) + f";console.log(FindProxyForURL('', {json.dumps(host)}))"
+            return subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout.strip() != "DIRECT"
+        R = content_filter.Rules
+        for rules, host, expected in ((R(), "news.test", False), (R(), "www.pornhub.com", True), (R(["a.test"]), "x.a.test", True),
+                                      (R([], ["a.test"]), "x.a.test", False), (R([], ["a.test"]), "b.test", True),
+                                      (R([], []), "localhost", False), (R(["a.test"], ["a.test"]), "a.test", True)):
+            self.assertEqual(blocked(rules, host), expected, (rules, host))
 
 
 class Recorder(http.server.BaseHTTPRequestHandler):
@@ -72,7 +94,7 @@ class RealFirefoxTests(unittest.TestCase):
         from selenium.common.exceptions import WebDriverException
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, \
              mock.patch("trickster.profiles.PROFILE_ROOT", Path(folder) / "Profiles"), \
-             mock.patch.object(content_filter, "your_blocked_sites", return_value=["casino.test"]), \
+             mock.patch.object(content_filter, "your_rules", return_value=content_filter.Rules(["casino.test"])), \
              mock.patch.dict(os.environ, {"MOZ_HEADLESS": "1"}):
             Recorder.seen = []
             server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Recorder)
