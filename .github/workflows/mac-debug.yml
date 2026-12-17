@@ -3,36 +3,42 @@ on: { push: { branches: [debug/mac-screen] } }
 permissions: { contents: read }
 jobs:
   mac:
-    runs-on: macos-latest
-    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-14], lib: ["pywebview==5.4", "pywebview"] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
     defaults: { run: { working-directory: windows } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: python -m pip install -q -r requirements.txt
+      - run: python -m pip install -q -r requirements.txt && python -m pip install -q -U "${{ matrix.lib }}" && python -m pip list | grep -i 'pywebview\|pyobjc-core' && sw_vers
       - run: |
           cat > dbg.py <<'P'
-          import os, sys, threading, time, traceback
+          import os, sys, threading, time
           sys.path.insert(0, ".")
-          from trickster import desktop
-          import webview
-          real = webview.start
-          def start(*a, **k):
-              def watch():
-                  w = webview.windows[0]
-                  for i in range(8):
-                      time.sleep(4)
-                      print("DBG", i, "used", desktop_api()._used, "shown", w.events.shown.is_set(), "loaded", w.events.loaded.is_set(), "url", w.real_url, flush=True)
-                      if w.events.loaded.is_set():
-                          try: print("DBG js", w.evaluate_js("document.readyState+' '+typeof window.pywebview+' '+JSON.stringify(Object.keys((window.pywebview||{}).api||{}))+' '+document.querySelector('#crumb').textContent"), flush=True)
-                          except Exception: traceback.print_exc()
-                  os.system("screencapture -x shot.png"); os._exit(0)
-              threading.Thread(target=watch, daemon=True).start()
-              k["debug"] = False
-              real(*a, **k)
-          def desktop_api(): return webview.windows[0]._js_api
-          webview.start = start
-          desktop.main()
+          import webview, bottle
+          mode = sys.argv[1]
+          import webview.platforms.cocoa as c
+          import objc
+          D = c.BrowserView.BrowserDelegate
+          def fail(self, wv, nav, err): print("DBG FAIL", err, flush=True)
+          def fail2(self, wv, nav, err): print("DBG FAILNAV", err, flush=True)
+          def dead(self, wv): print("DBG WEB PROCESS DIED", flush=True)
+          def begin(self, wv, nav): print("DBG commit", flush=True)
+          objc.classAddMethods(D, [objc.selector(fail, selector=b"webView:didFailProvisionalNavigation:withError:", signature=b"v@:@@@"),
+            objc.selector(fail2, selector=b"webView:didFailNavigation:withError:", signature=b"v@:@@@"),
+            objc.selector(begin, selector=b"webView:didCommitNavigation:", signature=b"v@:@@"),
+            objc.selector(dead, selector=b"webViewWebContentProcessDidTerminate:", signature=b"v@:@")])
+          def watch():
+              for i in range(5):
+                  time.sleep(4); w = webview.windows[0]; print("DBG", mode, i, "loaded", w.events.loaded.is_set(), flush=True)
+                  if w.events.loaded.is_set():
+                      print("DBG js", w.evaluate_js("document.readyState+' '+document.body.innerText.slice(0,120)"), flush=True); break
+              os.system(f"screencapture -x shot-{mode}.png"); os._exit(0)
+          threading.Thread(target=watch, daemon=True).start()
+          if mode == "html": webview.create_window("x", html="<h1>hello</h1>"); webview.start()
+          elif mode == "full":
+              from trickster import desktop; desktop.main()
+          elif mode == "filter-noapi": webview.create_window("x", url="trickster/web/index.html"); webview.start()
           P
-          PYWEBVIEW_LOG=debug perl -e 'alarm 100; exec @ARGV' python dbg.py 2>&1 | cut -c1-400 || true
+          for m in html filter-noapi full; do echo "DBG ==== $m"; PYWEBVIEW_LOG=debug perl -e 'alarm 60; exec @ARGV' python dbg.py $m 2>&1 | cut -c1-600 || true; done
