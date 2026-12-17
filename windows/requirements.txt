@@ -2,3 +2,4 @@ selenium>=4.27,<5
 cryptography>=44,<47
 pyinstaller>=6.11,<7
 keyring>=25,<26
+pywebview>=5.3,<6

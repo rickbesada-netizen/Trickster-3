@@ -1,0 +1,302 @@
+'use strict';
+const $ = id => document.getElementById(id);
+/** Builds an element. Text is always set as text, so a profile's name can never run as code. */
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'value' || k === 'checked' || k === 'disabled') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat().filter(x => x != null && x !== false).map(x => x.nodeType ? x : document.createTextNode(String(x))));
+  return el;
+}
+async function call(name, args) {
+  const r = await window.pywebview.api.call(name, args || {});
+  if (r && r.error) throw new Error(r.error);
+  return r && r.ok;
+}
+
+let info = {}, data = { profiles: [], open: [] }, view = { kind: 'all' }, sort = { key: 'number', down: false };
+let picked = new Set(), shown = [], drawn = 0, opening = new Set();
+const PAGE = 120;
+
+// ---- status line ----
+function status(text, kind) { $('status').textContent = text; $('status').title = text; $('dot').className = 'dot ' + (kind || ''); }
+async function run(busy, work, done) {
+  status(busy, 'busy');
+  try { const r = await work(); status(typeof done === 'function' ? done(r) : done || 'Done.', 'ok'); return r; }
+  catch (e) { status(e.message, 'bad'); return undefined; }
+}
+
+// ---- pop-ups ----
+let closeMenu = () => {};
+function modal({ title, text, body, acts, big, wide }) {
+  closeMenu();
+  const before = document.activeElement, note = h('p', { class: 'note bad', role: 'alert' });
+  const box = h('form', { class: 'modal' + (big ? ' big' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('h2', {}, title), text && h('p', {}, text), body, note);
+  const over = h('div', { class: 'over' }, box);
+  const close = () => { over.remove(); removeEventListener('keydown', key, true); if (before && before.isConnected) before.focus(); };
+  const key = e => {
+    if (over !== $('layer').lastElementChild) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    if (e.key === 'Tab') {
+      const f = [...box.querySelectorAll('button,input,select,textarea')].filter(x => !x.disabled && x.offsetParent);
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement), n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i === f.length - 1 ? 0 : i + 1);
+      e.preventDefault(); f[n].focus();
+    }
+  };
+  const row = h('div', { class: 'acts' }, (acts || [{ label: 'Close' }]).map(a => h('button', { type: a.main ? 'submit' : 'button', class: 'btn ' + (a.main ? 'primary ' : '') + (a.danger ? 'danger' : ''), onclick: a.main ? null : () => a.run ? a.run(api) : close() }, a.label)));
+  const main = (acts || []).find(a => a.main), api = { close, box, say: t => { note.textContent = t; }, get: n => box.elements[n].value };
+  box.addEventListener('submit', async e => {
+    e.preventDefault(); if (!main) return;
+    const b = row.querySelector('[type=submit]'); b.disabled = true; note.textContent = '';
+    try { if (await main.run(api) !== false) close(); } catch (err) { note.textContent = err.message; } finally { b.disabled = false; }
+  });
+  box.append(row); $('layer').append(over); addEventListener('keydown', key, true);
+  const first = box.querySelector('input,textarea,select') || row.lastElementChild; first && (first.focus(), first.select && first.select());
+  return api;
+}
+const field = (label, name, value, extra) => h('label', { class: 'field' }, h('span', {}, label), h('input', { class: 'input', name, value: value ?? '', autocomplete: 'off', spellcheck: 'false', ...extra }));
+const ask = (title, label, value, save, text) => modal({ title, text, body: field(label, 'v', value), acts: [{ label: 'Cancel' }, { label: 'Save', main: true, run: async m => { await save(m.get('v')); await refresh(); } }] });
+const confirmBox = (title, text, label, yes, danger) => modal({ title, text, acts: [{ label: 'Cancel' }, { label, main: !danger, danger, run: danger ? async m => { try { await yes(); m.close(); } catch (e) { m.say(e.message); } } : yes }] });
+
+function menu(at, items) {
+  closeMenu();
+  const box = h('div', { class: 'menu', role: 'menu' }, items.map(i => i === '-' ? h('hr') : h('button', { role: 'menuitem', class: i.bad ? 'bad' : '', onclick: () => { closeMenu(); i.run(); } }, i.label)));
+  document.body.append(box);
+  const r = at.getBoundingClientRect(), w = box.offsetWidth, t = box.offsetHeight;
+  box.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
+  box.style.top = Math.max(8, r.bottom + t + 8 > innerHeight ? Math.min(r.top - t - 4, innerHeight - t - 8) : r.bottom + 4) + 'px';
+  const away = e => { if (!box.contains(e.target)) closeMenu(); };
+  const keys = e => {
+    const b = [...box.querySelectorAll('button')], i = b.indexOf(document.activeElement);
+    if (e.key === 'Escape') { closeMenu(); at.focus(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length].focus(); }
+  };
+  closeMenu = () => { box.remove(); removeEventListener('mousedown', away, true); removeEventListener('keydown', keys, true); closeMenu = () => {}; };
+  addEventListener('mousedown', away, true); addEventListener('keydown', keys, true); box.querySelector('button').focus();
+}
+
+// ---- looks ----
+function applyLook() {
+  const t = info.themes[info.theme];
+  for (const [k, v] of Object.entries(t)) if (typeof v === 'string' && v[0] === '#') document.documentElement.style.setProperty('--' + k, v);
+  document.documentElement.style.colorScheme = t.light ? 'light' : 'dark';
+}
+function looks() {
+  const body = h('div');
+  const m = modal({ title: 'Appearance', text: 'Any colour works with any layout.', body, big: true });
+  const draw = () => body.replaceChildren(h('h3', {}, 'Colours'), h('div', { class: 'looks' }, Object.entries(info.themes).map(([k, t]) => h('button', { type: 'button', class: 'look' + (k === info.theme ? ' on' : ''), 'aria-pressed': String(k === info.theme), onclick: () => set(k, info.layout) },
+      h('span', { class: 'sw' }, ['bg', 'raised', 'accent', 'text'].map(c => h('i', { style: 'background:' + t[c] }))), t.name))),
+    h('h3', {}, 'Layout'), h('div', { class: 'looks' }, Object.entries(info.layouts).map(([k, n]) => h('button', { type: 'button', class: 'look' + (k === info.layout ? ' on' : ''), 'aria-pressed': String(k === info.layout), onclick: () => set(info.theme, k) }, n))));
+  async function set(theme, layout) { try { await call('look', { theme, layout }); info.theme = theme; info.layout = layout; applyLook(); draw(); draw_list(); } catch (e) { m.say(e.message); } }
+  draw();
+}
+
+// ---- side menu ----
+function side() {
+  const item = (label, on, run, n) => h('button', { class: 'item' + (on ? ' on' : ''), 'aria-current': on ? 'page' : null, onclick: run }, h('span', {}, label), n != null && h('span', { class: 'n' }, n));
+  const go = v => () => { view = v; picked.clear(); side(); draw_list(); };
+  const groups = {}, all = data.profiles; all.forEach(p => { groups[p.group] = (groups[p.group] || 0) + 1; });
+  const clients = new Set(all.map(p => p.client).filter(Boolean)), top = $('side').scrollTop;
+  $('side').replaceChildren(
+    h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
+    h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health),
+    h('div', { class: 'label' }, 'Groups'),
+    item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
+    ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
+    h('div', { class: 'label' }, 'System'),
+    item('Appearance', false, looks), item('App PIN', false, pin), item('API', false, apiBox), item('Check for Updates', false, () => updates(true)), item('Open Folder', false, () => run('Opening…', () => call('folder'), 'Opened your profiles folder.')), item('Classic window', false, classic),
+    h('div', { class: 'label' }, 'Cloud sync'),
+    h('div', { class: 'account' }, data.email ? [h('div', { class: 'who' }, data.email), h('button', { class: 'btn primary small', onclick: pull }, 'Pull profiles'), h('button', { class: 'btn small', onclick: signOut }, 'Sign out')]
+      : h('button', { class: 'btn primary small', onclick: signIn }, 'Sign in')),
+    h('div', { class: 'shield' }, '🛡 StrictBlocker filter: always on'));
+  $('side').scrollTop = top;
+}
+function clientPicker() {
+  const counts = {}; data.profiles.forEach(p => { if (p.client) counts[p.client] = (counts[p.client] || 0) + 1; });
+  const names = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+  const m = modal({ title: 'Clients', text: names.length ? 'Choose a client to see only their profiles.' : 'No clients yet. Use “+ Add client” under a profile’s name.',
+    body: h('div', {}, names.map(n => h('button', { type: 'button', class: 'item', onclick: () => { m.close(); view = { kind: 'client', value: n }; picked.clear(); side(); draw_list(); } }, h('span', {}, n), h('span', { class: 'n' }, counts[n])))) });
+}
+
+// ---- profile list ----
+const ago = ms => { if (!ms) return ''; const d = Math.floor((Date.now() - ms) / 864e5); return d < 1 ? 'used today' : d === 1 ? 'used yesterday' : `used ${d} days ago`; };
+function colour(id) { let n = 0; for (const c of id) n = (n * 31 + c.charCodeAt(0)) >>> 0; n = Math.imul(n ^ n >>> 15, 2654435761) >>> 0; return `hsl(${n % 360} 26% 62%)`; }
+const isOpen = p => data.open.includes(p.id), busy = p => opening.has(p.id);
+const sorters = { number: p => p.number, name: p => p.name.toLowerCase(), device: p => p.device.toLowerCase(), locale: p => p.locale.toLowerCase(), proxy: p => p.proxy ? p.proxy.host : '' };
+function filter() {
+  const q = $('search').value.trim().toLowerCase(), key = sorters[sort.key];
+  shown = data.profiles.filter(p => (view.kind === 'all' || (view.kind === 'attention' ? p.attention : p[view.kind] === view.value))
+    && (!q || String(p.number) === q || `${p.name}\n${p.client}\n${p.group}\n${p.notes}`.toLowerCase().includes(q)));
+  shown.sort((a, b) => (b.pinned - a.pinned) || ((key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (sort.down ? -1 : 1)) || a.number - b.number);
+  const ids = new Set(shown.map(p => p.id)); picked.forEach(id => { if (!ids.has(id)) picked.delete(id); });   // never act on something you can't see
+}
+const tick = p => h('input', { type: 'checkbox', checked: picked.has(p.id), 'aria-label': 'Select ' + p.name, onchange: e => { e.target.checked ? picked.add(p.id) : picked.delete(p.id); e.target.closest('[data-id]').classList.toggle('sel', e.target.checked); bulk(); } });
+const no = p => h('span', { class: 'no', style: 'background:' + colour(p.id) }, p.number);
+const title = p => h('div', { class: 'name' }, h('span', {}, p.pinned && '★ ', p.name.split(/(?<=[_.-])/).flatMap((x, i) => i ? [h('wbr'), x] : [x])), h('button', { class: 'mini', title: 'Rename', 'aria-label': 'Rename ' + p.name, onclick: () => ask('Rename profile', 'Name', p.name, v => call('rename', { id: p.id, name: v })) }, '✎'));
+const about = p => [h('div', { class: 'sub' }, h('span', { class: 'tag' }, p.group), p.private && h('span', {}, 'private'), p.temporary && h('span', {}, 'temporary')),
+  h('button', { class: 'add tiny', onclick: () => ask('Client', 'Client name', p.client, v => call('client', { id: p.id, client: v }), 'Leave it empty to remove the client.') }, p.client ? 'Client: ' + p.client : '+ Add client'),
+  p.notes && h('div', { class: 'tiny note-line' }, p.notes.split('\n')[0].slice(0, 90)),
+  (isOpen(p) || p.last > 0) && h('div', { class: 'tiny' }, isOpen(p) && h('span', { class: 'tag live' }, 'Open now'), ago(p.last))];
+const badge = p => h('button', { class: 'badge' + (p.warning ? ' warn' : p.proxy ? '' : ' none'), title: p.warning || (p.proxy ? `${p.proxy.type} · ${p.proxy.host}:${p.proxy.port}` : 'Add a proxy'), onclick: () => connection(p) }, p.warning ? 'Needs login' : p.proxy ? 'Configured' : 'No proxy');
+const main = p => isOpen(p) && !busy(p) ? h('button', { class: 'btn danger small wide-op', onclick: () => shut([p.id]) }, 'Close') : h('button', { class: 'btn primary small', disabled: busy(p), onclick: () => launch([p.id]) }, busy(p) ? 'Opening…' : 'Launch');
+const ops = p => h('div', { class: 'ops' }, main(p), h('button', { class: 'btn small', title: 'Check the connection', onclick: () => check(p) }, 'Check'), h('button', { class: 'btn small', 'aria-label': 'More for ' + p.name, title: 'More', onclick: e => more(p, e.currentTarget) }, '⚙'));
+function row(p) {
+  if (info.layout === 'cards') return h('div', { class: 'tile' + (picked.has(p.id) ? ' sel' : ''), 'data-id': p.id }, h('div', { class: 'head' }, no(p), title(p), tick(p)), about(p), h('div', { class: 'detail' }, p.device + (p.locale ? ' · ' + p.locale : '')), h('div', {}, badge(p)), ops(p));
+  return h('tr', { class: picked.has(p.id) ? 'sel' : '', 'data-id': p.id }, h('td', {}, tick(p)), h('td', {}, no(p)), h('td', {}, title(p), about(p)), h('td', { class: 'detail hide-small' }, p.device), h('td', { class: 'detail hide-small' }, p.locale || '–'), h('td', {}, badge(p)), h('td', {}, ops(p)));
+}
+let holder = null;
+function grow() { if (!holder) return; const next = shown.slice(drawn, drawn + PAGE); drawn += next.length; holder.append(...next.map(row)); }
+function draw_list(keep) {
+  filter();
+  const list = $('list'), top = keep ? list.scrollTop : 0, want = keep ? Math.max(drawn, PAGE) : PAGE; drawn = 0; holder = null;
+  $('crumb').textContent = { all: 'Profile List', attention: 'Needs attention' }[view.kind] || (view.kind === 'client' ? 'Client: ' : '') + view.value;
+  $('count').textContent = shown.length === data.profiles.length ? `${data.profiles.length} profiles` : `${shown.length} of ${data.profiles.length} profiles`;
+  if (!shown.length) {
+    const none = !data.profiles.length;
+    list.replaceChildren(h('div', { class: 'empty' }, h('strong', {}, none ? 'No profiles yet' : 'Nothing matches'), none ? (data.email ? 'Pull the profiles from your account, or make a new one.' : 'Sign in to bring in your Trickster profiles, or make a new one.') : view.kind === 'attention' ? 'Profiles you haven’t opened for two weeks appear here.' : 'Try a different search or group.',
+      none && h('div', {}, h('button', { class: 'btn primary', onclick: data.email ? pull : signIn }, data.email ? 'Pull profiles' : 'Sign in'), h('button', { class: 'btn', onclick: create }, '+ New profile'))));
+  } else if (info.layout === 'cards') { holder = h('div', { class: 'cards' }); list.replaceChildren(holder); }
+  else {
+    const head = (k, label, small) => h('th', { class: small ? 'hide-small' : '', 'aria-sort': sort.key === k ? (sort.down ? 'descending' : 'ascending') : null }, h('button', { onclick: () => { sort = { key: k, down: sort.key === k && !sort.down }; draw_list(); } }, label + (sort.key === k ? (sort.down ? ' ▼' : ' ▲') : '')));
+    const every = h('input', { type: 'checkbox', 'aria-label': 'Select all shown', checked: shown.length > 0 && shown.every(p => picked.has(p.id)), onchange: e => { picked = new Set(e.target.checked ? shown.map(p => p.id) : []); draw_list(true); } });
+    holder = h('tbody'); list.replaceChildren(h('table', { class: info.layout === 'compact' ? 'compact' : '' }, h('thead', {}, h('tr', {}, h('th', { class: 'plain' }, every), head('number', 'No.'), head('name', 'Profile'), head('device', 'Device', true), head('locale', 'Locale / timezone', true), head('proxy', 'Proxy'), h('th', { class: 'plain' }, 'Operation'))), holder));
+  }
+  while (holder && drawn < Math.min(want, shown.length)) grow();
+  list.scrollTop = top; bulk();
+}
+function bulk() {
+  $('picked').hidden = !picked.size; $('picked-count').textContent = `${picked.size} selected`;
+  $('open-count').textContent = data.open.length ? `${data.open.length} open` : ''; $('close-all').disabled = !data.open.length;
+}
+/** Redraws only the rows whose profile just opened or closed. */
+function redraw(ids) { for (const id of ids) { const el = holder && [...holder.children].find(x => x.dataset.id === id), p = data.profiles.find(x => x.id === id); if (el && p) el.replaceWith(row(p)); } bulk(); }
+
+// ---- actions ----
+async function refresh() { data = await call('state'); if (view.value && !data.profiles.some(p => p[view.kind] === view.value)) view = { kind: 'all' }; side(); draw_list(true); }
+async function launch(ids) {
+  if (!ids.length) return;
+  if (ids.length > 3 && !await new Promise(yes => { const m = confirmBox(`Open ${ids.length} profiles?`, 'Each one uses memory, so this can slow your computer down.', 'Open them', () => yes(true)); m.box.addEventListener('keydown', e => e.key === 'Escape' && yes(false)); m.box.querySelector('.acts button').addEventListener('click', () => yes(false)); })) return;
+  ids.forEach(i => opening.add(i)); redraw(ids);
+  const name = ids.length === 1 ? (data.profiles.find(p => p.id === ids[0]) || {}).name : `${ids.length} profiles`;
+  await run(`Opening ${name}…`, () => call('open', { ids }), r => ids.length === 1 ? `${name} is open.` : r);
+  ids.forEach(i => opening.delete(i)); await refresh();
+}
+const shut = async ids => { await run('Closing…', () => call('close', { ids }), n => `Closed ${n} profile${n === 1 ? '' : 's'}.`); await refresh(); };
+const check = p => run(`Checking the connection for ${p.name}…`, () => call('check', { id: p.id }), r => `${p.name}: ${r}`);
+const create = () => modal({ title: 'New profile', text: 'It gets its own logins, cookies and history.', body: field('Name', 'v', ''), acts: [{ label: 'Cancel' }, { label: 'Create', main: true, run: async m => { await call('create', { name: m.get('v') }); await refresh(); status('Profile created.', 'ok'); } }] });
+async function connection(p) {
+  let c; try { c = await call('connection', { id: p.id }); } catch (e) { status(e.message, 'bad'); return; }
+  const paste = field('Paste proxy', 'paste', '', { placeholder: 'host:port:username:password  or  http://host:port,username,password' });
+  const type = h('select', { class: 'input', name: 'type' }, ['http', 'socks5', 'socks4'].map(t => h('option', { value: t }, t.toUpperCase()))); type.value = c.type;
+  const m = modal({ title: 'Proxy & start page', text: p.name + (p.warning ? ' — ' + p.warning : ''), body: h('div', {}, paste,
+      h('div', { class: 'pair' }, field('Host', 'host', c.host, { placeholder: 'Empty for no proxy' }), field('Port', 'port', c.port, { inputmode: 'numeric' })),
+      h('label', { class: 'field' }, h('span', {}, 'Type'), type), h('div', { class: 'pair even' }, field('Username', 'username', c.username), field('Password', 'password', c.password, { type: 'password' })),
+      field('Start page', 'start_url', c.start_url, { placeholder: 'example.com' })),
+    acts: [{ label: 'No proxy', danger: true, run: x => { for (const n of ['host', 'port', 'username', 'password']) x.box.elements[n].value = ''; x.say('Press Save to remove the proxy.'); } }, { label: 'Cancel' },
+      { label: 'Save', main: true, run: async x => { await call('set_connection', { id: p.id, type: type.value, host: x.get('host'), port: x.get('port'), username: x.get('username'), password: x.get('password'), start_url: x.get('start_url') }); await refresh(); status(isOpen(p) ? 'Saved. Close and open the profile to use it.' : 'Saved.', 'ok'); } }] });
+  m.box.elements.paste.addEventListener('input', e => { const r = parseProxy(e.target.value); if (!r) return; for (const k of ['host', 'port', 'username', 'password']) m.box.elements[k].value = r[k]; if (r.type) type.value = r.type; });
+}
+function parseProxy(text) {
+  let t = text.trim(), type = ''; const s = t.match(/^(https?|socks5h?|socks4):\/\//i);
+  if (s) { type = s[1].toLowerCase().replace('https', 'http').replace('socks5h', 'socks5'); t = t.slice(s[0].length); }
+  let m = t.match(/^([^:@\s]+):([^@\s]*)@([^:\s]+):(\d+)\/?$/); if (m) return { type, host: m[3], port: m[4], username: m[1], password: m[2] };
+  m = t.match(/^([^:,\s]+):(\d+)\/?(?:[,:]([^,:]*)(?:[,:](.*))?)?$/); return m ? { type, host: m[1], port: m[2], username: (m[3] || '').trim(), password: (m[4] || '').trim() } : null;
+}
+function notes(p) { modal({ title: 'Notes', text: 'Kept on this computer. They aren’t encrypted, so don’t put passwords here.', body: h('label', { class: 'field' }, h('span', {}, p.name), h('textarea', { name: 'v', rows: 6 }, p.notes)), acts: [{ label: 'Cancel' }, { label: 'Save', main: true, run: async m => { await call('notes', { id: p.id, notes: m.get('v') }); await refresh(); } }] }); }
+function groupBox(ids, now) {
+  const list = h('datalist', { id: 'groups' }, [...new Set(data.profiles.map(p => p.group))].sort().map(g => h('option', { value: g })));
+  modal({ title: ids.length > 1 ? `Group for ${ids.length} profiles` : 'Group', text: 'Choose a group you have, or type a new name.', body: h('div', {}, field('Group', 'v', now, { list: 'groups' }), list), acts: [{ label: 'Cancel' }, { label: 'Save', main: true, run: async m => { await call('group', { ids, group: m.get('v') }); picked.clear(); await refresh(); } }] });
+}
+const more = (p, at) => menu(at, [
+  { label: 'Proxy & start page', run: () => connection(p) }, { label: 'Group', run: () => groupBox([p.id], p.group) }, { label: 'Notes', run: () => notes(p) },
+  { label: p.pinned ? 'Unpin from top' : 'Pin to top', run: () => run('Saving…', async () => { await call('pin', { id: p.id, on: !p.pinned }); await refresh(); }) },
+  { label: p.private ? 'Turn off private mode' : 'Turn on private mode', run: () => run('Saving…', async () => { await call('private', { id: p.id, on: !p.private }); await refresh(); }, 'Saved. It applies the next time the profile opens.') }, '-',
+  { label: 'Duplicate', run: () => run('Copying…', async () => { await call('duplicate', { id: p.id }); await refresh(); }, 'Copied the settings. The copy is signed out.') },
+  { label: 'Encrypted backup', run: () => modal({ title: 'Encrypted backup', text: 'Choose a password of at least 10 characters. Without it, the backup can’t be opened.', body: field('Backup password', 'v', '', { type: 'password' }), acts: [{ label: 'Cancel' }, { label: 'Choose where to save', main: true, run: async m => { const r = await call('backup', { id: p.id, password: m.get('v') }); if (!r) return false; status('Backup saved: ' + r, 'ok'); } }] }) },
+  { label: 'Export settings', run: () => run('Exporting…', () => call('export', { id: p.id }), r => r ? 'Saved: ' + r : 'Nothing was saved.') }, '-',
+  { label: 'Delete', bad: true, run: () => confirmBox(`Delete ${p.name}?`, 'This permanently deletes its logins and website data from this computer.' + (p.account ? ' It stays in your Trickster account and in Trickster 2.' : ''), 'Delete', async () => { await call('delete', { id: p.id }); await refresh(); status('Deleted.', 'ok'); }, true) }]);
+const signIn = () => modal({ title: 'Sign in', text: 'Use the same email and password as Trickster 2. Your profiles are copied here, and nothing in Trickster 2 changes.', body: h('div', {}, field('Email', 'email', '', { type: 'email' }), field('Password', 'password', '', { type: 'password' })), acts: [{ label: 'Cancel' }, { label: 'Sign in', main: true, run: async m => { const r = await call('sign_in', { email: m.get('email'), password: m.get('password') }); await refresh(); status(`Signed in. ${r.added} profiles added.`, 'ok'); } }] });
+const pull = async () => { await run('Getting your profiles…', () => call('pull'), r => `${r.total} in your account. ${r.added} added, ${r.updated} updated.`); await refresh(); };
+const signOut = () => confirmBox('Sign out?', 'Profiles already copied to this computer stay here, with their logins.', 'Sign out', async () => { await call('sign_out'); await refresh(); });
+function health() {
+  const a = data.profiles, stat = (n, t) => h('div', {}, h('b', {}, n), t), trouble = a.filter(p => p.warning);
+  const m = modal({ title: 'Health & Backups', big: true, body: h('div', {}, h('div', { class: 'stats' }, stat(a.length, 'profiles'), stat(data.open.length, 'open now'), stat(a.filter(p => p.attention).length, 'need attention'), stat(trouble.length, 'proxy problems')),
+      h('p', {}, 'To back up a profile, close it and choose ⚙ > Encrypted backup. A backup includes its logins.'),
+      trouble.length > 0 && h('p', { class: 'note-line' }, 'Proxy problems: ' + trouble.slice(0, 12).map(p => `NO. ${p.number}`).join(', ') + (trouble.length > 12 ? '…' : ''))),
+    acts: [{ label: 'Import settings', run: x => { x.close(); run('Importing…', async () => { const r = await call('import'); await refresh(); return r; }, r => r ? 'Imported.' : 'Nothing was imported.'); } },
+      { label: 'Restore a backup', run: x => { x.close(); modal({ title: 'Restore a backup', text: 'It comes back as a separate profile. Nothing is overwritten.', body: field('Backup password', 'v', '', { type: 'password' }), acts: [{ label: 'Cancel' }, { label: 'Choose the file', main: true, run: async y => { const r = await call('restore', { password: y.get('v') }); if (!r) return false; await refresh(); status('Restored ' + r + '.', 'ok'); } }] }); } }, { label: 'Close' }] });
+}
+function pin() {
+  if (data.pin) modal({ title: 'App PIN', text: 'A PIN is on. Enter it to turn it off.', body: field('PIN', 'v', '', { type: 'password' }), acts: [{ label: 'Lock now', run: async m => { await call('lock'); m.close(); locked(); } }, { label: 'Cancel' }, { label: 'Turn off', main: true, run: async m => { await call('remove_pin', { pin: m.get('v') }); await refresh(); status('App PIN is off.', 'ok'); } }] });
+  else modal({ title: 'Set an app PIN', text: 'Trickster asks for it each time it opens.', body: h('div', {}, field('PIN (at least 6 characters)', 'a', '', { type: 'password' }), field('PIN again', 'b', '', { type: 'password' })), acts: [{ label: 'Cancel' }, { label: 'Turn on', main: true, run: async m => { await call('set_pin', { pin: m.get('a'), again: m.get('b') }); await refresh(); status('App PIN is on.', 'ok'); } }] });
+}
+function apiBox() {
+  const body = h('div'); const m = modal({ title: 'Local API', text: 'For connecting your own scripts. You don’t need it for normal use. Only this computer can reach it.', body, big: true });
+  const draw = s => body.replaceChildren(s.on ? h('div', {}, field('Address', 'x', s.address, { readonly: true }), field('Token (keep it private)', 'y', s.token, { readonly: true, type: 'password' })) : '', h('button', { type: 'button', class: 'btn ' + (s.on ? 'danger' : 'primary'), onclick: () => set(!s.on) }, s.on ? 'Turn off' : 'Turn on'), ' ',
+    s.on ? h('button', { type: 'button', class: 'btn', onclick: () => { const t = body.querySelector('[name=y]'); t.type = 'text'; t.select(); document.execCommand('copy'); t.type = 'password'; status('Token copied.', 'ok'); } }, 'Copy token') : '');
+  const set = async on => { try { const s = await call('api', { on }); data.api = s.on; draw(s); } catch (e) { m.say(e.message); } };
+  if (data.api) set(true); else draw({ on: false });
+}
+const classic = () => run('Opening the classic window…', () => call('classic'), 'The classic window has the fingerprint and diagnostics screens.');
+async function updates(asked) {
+  if (asked) status('Checking for updates…', 'busy');
+  try {
+    const r = await call('update_check');
+    if (r.newest <= r.build) { if (asked) { status(`You’re using the latest version (build ${r.build}).`, 'ok'); } return; }
+    status(`Build ${r.newest} is available.`, 'ok');
+    modal({ title: 'Update available', text: `You have build ${r.build}. Build ${r.newest} is ready.` + (data.open.length ? ' Your open profiles will close.' : ''), acts: [{ label: 'Later' }, { label: 'Update now', main: true, run: async m => { m.say('Downloading…'); status(await call('update_install'), 'ok'); } }] });
+  } catch (e) { if (asked) status(e.message, 'bad'); }
+}
+/** "14", "3-8" or "1,5,20-25" */
+function numbers(text) {
+  const out = new Set();
+  for (const part of text.split(/[,\s]+/).filter(Boolean)) {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/); if (!m) throw new Error(`“${part}” isn’t a number or a range.`);
+    const a = +m[1], b = +(m[2] || m[1]); if (b < a || b - a > 500) throw new Error(`“${part}” isn’t a valid range.`);
+    for (let i = a; i <= b; i++) out.add(i);
+  }
+  return out;
+}
+function byNumber() {
+  try {
+    const want = numbers($('byno').value), ids = data.profiles.filter(p => want.has(p.number)).map(p => p.id);
+    if (!want.size) throw new Error('Enter a profile number first.'); if (!ids.length) throw new Error('There’s no profile with that number.');
+    launch(ids);
+  } catch (e) { status(e.message, 'bad'); }
+}
+
+// ---- start ----
+function locked() { $('layer').replaceChildren(); $('shell').hidden = true; $('lock').hidden = false; $('lock-pin').value = ''; $('lock-pin').focus(); }
+async function enter() { $('lock').hidden = true; $('shell').hidden = false; await refresh(); status(`Ready. Build ${info.build}.`); updates(false); if (data.email) pull(); }
+async function pulse() {
+  try {
+    const r = await call('pulse'), changed = [...r.open.filter(i => !data.open.includes(i)), ...data.open.filter(i => !r.open.includes(i))];
+    data.open = r.open; if (changed.length && !$('shell').hidden) redraw(changed);
+    for (const e of r.events) {
+      if (e.kind === 'confirm_close') confirmBox('Close Trickster?', `${e.text} open profile(s) will close too, because StrictBlocker only protects them while Trickster is running.`, 'Close everything', () => call('quit'));
+      else if (e.kind === 'filter') modal({ title: 'StrictBlocker', text: e.text }); else { status(e.text, e.kind === 'bad' ? 'bad' : 'ok'); if (e.kind === 'refresh') await refresh(); }
+    }
+  } catch (e) { /* the window is closing */ }
+  setTimeout(pulse, 1500);
+}
+async function start() {
+  info = await call('boot'); applyLook();
+  $('new').onclick = create; $('temp').onclick = async () => { await run('Opening a temporary profile…', () => call('temporary'), 'Open. It’s erased when you close it.'); await refresh(); };
+  let wait; $('search').oninput = () => { clearTimeout(wait); wait = setTimeout(() => draw_list(), 120); };
+  $('byno-go').onclick = byNumber; $('byno').onkeydown = e => { if (e.key === 'Enter') byNumber(); };
+  $('close-all').onclick = () => confirmBox('Close all profiles?', `${data.open.length} open profile(s) will close.`, 'Close all', async () => { await shut(null); });
+  $('picked-open').onclick = () => launch([...picked]); $('picked-close').onclick = () => shut([...picked]); $('picked-group').onclick = () => groupBox([...picked], ''); $('picked-clear').onclick = () => { picked.clear(); draw_list(true); };
+  $('list').onscroll = e => { const l = e.target; if (l.scrollTop + l.clientHeight > l.scrollHeight - 900) grow(); };
+  $('lock-form').onsubmit = async e => { e.preventDefault(); $('lock-note').textContent = ''; try { await call('unlock', { pin: $('lock-pin').value }); await enter(); } catch (x) { $('lock-note').textContent = x.message; $('lock-pin').select(); } };
+  addEventListener('contextmenu', e => { const el = e.target.closest('[data-id]'); if (el) { e.preventDefault(); const p = data.profiles.find(x => x.id === el.dataset.id); more(p, el.querySelector('.ops').lastElementChild); } });
+  if (info.locked) locked(); else await enter();
+  pulse();
+}
+if (window.pywebview && window.pywebview.api && window.pywebview.api.call) start(); else addEventListener('pywebviewready', start, { once: true });
