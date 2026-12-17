@@ -140,6 +140,7 @@ class TricksterWindow:
             for label, command in (("Import config", self.import_config), ("Restore backup", self.restore), ("App PIN", self.app_pin), ("Lock now", self.lock_now), ("Automation API", self.automation_api)):
                 menu.add_command(label=label, command=command)
             menu.tk_popup(self.root.winfo_pointerx(), self.root.winfo_pointery())
+        ttk.Label(self.side, text="StrictBlocker filter: always on", style="SideNote.TLabel").pack(side="bottom", anchor="w", padx=10)
         item("Tools…", tools); item("Check for updates", self.check_updates)
 
     def _choose(self, group: str | None) -> None:
