@@ -14,6 +14,7 @@ from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
+from .content_filter import preferences as filter_preferences
 from .credentials import get_proxy_password
 from .profiles import TEMP_PROFILE_ROOT, profile_path
 
@@ -122,6 +123,11 @@ def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = N
             options.set_preference("network.proxy.socks_version", 5 if proxy_type == "socks5" else 4)
             if proxy_type == "socks5":
                 options.set_preference("network.proxy.socks_remote_dns", True)
+
+    # Last, so it always wins: the adult-site filter, which also carries the proxy chosen above.
+    for name, value in filter_preferences(proxy).items():
+        options.set_preference(name, value)
+    options.set_preference("network.proxy.socks5_remote_dns", True)
 
     screen = settings.get("screen", {})
     width = int(screen.get("width", 1280))

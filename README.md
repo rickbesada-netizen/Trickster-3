@@ -62,3 +62,14 @@ trickster delete PROFILE_ID
 ```
 
 JSON export includes profile configuration only. Use the encrypted `.t3backup` option in the desktop manager to back up the complete local profile folder and Firefox data.
+
+## StrictBlocker filter
+
+Every profile on every platform has the adult-site filter, including private windows. It can't be switched off in the app.
+
+- Android: a built-in browser add-on. A profile closes if it can't start.
+- Windows and macOS: connection rules written into each Firefox profile at every launch (`windows/trickster/content_filter.py`).
+  Firefox refuses unsigned add-ons, so this isn't one. Blocked sites show "The proxy server is refusing connections".
+  It also blocks sites from the StrictBlocker app's own block list. Page exceptions and allow-list mode are not supported.
+
+The lists in `content_filter.py` and the Android `background.js` must stay the same; a test checks this.

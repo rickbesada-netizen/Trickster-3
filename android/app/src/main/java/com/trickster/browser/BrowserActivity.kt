@@ -184,7 +184,11 @@ class BrowserActivity : AppCompatActivity() {
 
         // The first page waits for the adult-site filter, so nothing can open before it is ready.
         runtime!!.webExtensionController.ensureBuiltIn("resource://android/assets/strictblocker/", "strictblocker@trickster")
-            .accept({ filterReady = true; openStart() }, { toast("The adult-site filter couldn't start, so this profile was closed."); finish() })
+            .accept({ ext ->
+                // Private tabs and private profiles are filtered too.
+                runtime!!.webExtensionController.setAllowedInPrivateBrowsing(ext!!, true)
+                    .accept({ filterReady = true; openStart() }, { toast("The adult-site filter couldn't start, so this profile was closed."); finish() })
+            }, { toast("The adult-site filter couldn't start, so this profile was closed."); finish() })
         logins = if (profileSettings.optBoolean("private_browsing", false)) null else CloudSync.take(this, pid)?.let { CloudSync.forBrowser(it) }
         if (logins != null) {
             statusLine.text = "Copying saved logins..."
