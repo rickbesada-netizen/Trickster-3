@@ -25,4 +25,4 @@ jobs:
           im.thumbnail((900,700)); b=io.BytesIO(); im.convert("RGB").save(b,"JPEG",quality=60); print("FULL "+base64.b64encode(b.getvalue()).decode())
           p.kill()
           P
-          python shot.py
+          python -m unittest tests.test_credentials tests.test_credentials tests.test_credentials 2>&1 | sed "s/^/SPEED /"
