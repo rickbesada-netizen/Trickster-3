@@ -10,7 +10,8 @@ from __future__ import annotations
 import json
 import re
 import urllib.request
-from typing import Any
+from pathlib import Path
+from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from . import profiles
@@ -32,10 +33,10 @@ spankbang eporner tnaflix hqporner fapello nhentai milf xxx escort
 """.split()
 SEX_SAFE = "sussex essex middlesex wessex sexton sexagesima".split()
 
-_STRICTBLOCKER_CONFIG = "http://127.0.0.1:47113/config"
+_STRICTBLOCKER = "http://127.0.0.1:47113"
 _DOMAIN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
 _SCRIPT = """
-var HOSTS = %s, HINTS = %s, SAFE = %s, EXTRA = %s;
+var HOSTS = %s, HINTS = %s, SAFE = %s, EXTRA = %s, ALLOWED = %s;
 function under(host, list) {
   for (var i = 0; i < list.length; i++) {
     if (host === list[i] || host.slice(-list[i].length - 1) === "." + list[i]) return true;
@@ -53,32 +54,61 @@ function blocked(host) {
   for (var i = 0; i < labels.length; i++) {
     if (has(labels[i], HINTS) || (labels[i].indexOf("sex") !== -1 && !has(labels[i], SAFE))) return true;
   }
-  return false;
+  return ALLOWED !== null && host !== "localhost" && host !== "127.0.0.1" && !under(host, ALLOWED);
 }
 function FindProxyForURL(url, host) { return blocked(host) ? "PROXY 127.0.0.1:9" : %s; }
 """
 
 
-def your_blocked_sites() -> list[str]:
-    """Sites you block in the StrictBlocker app. If it isn't running, the last list it gave is used."""
+class Rules(NamedTuple):
+    blocked: list[str] = []
+    allowed: list[str] | None = None   # a list means "only these sites may open"
+
+    def stricter_than(self, other: "Rules") -> bool:
+        """Whether these rules block anything that the other ones let through."""
+        if set(self.blocked) - set(other.blocked):
+            return True
+        return self.allowed is not None and (other.allowed is None or bool(set(other.allowed) - set(self.allowed)))
+
+
+def _ask(path: str) -> bytes:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(_STRICTBLOCKER + path, timeout=1) as response:
+        return response.read()
+
+
+def your_rules() -> Rules:
+    """The rules in the StrictBlocker app now. If it isn't running, the last ones it gave are used."""
     saved = profiles.PROFILE_ROOT.parent / "strictblocker-sites.json"
     try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(_STRICTBLOCKER_CONFIG, timeout=1) as response:
-            found = json.loads(response.read().decode("utf-8")).get("blockDomains") or []
-        sites = sorted({_clean(site) for site in found} - {""})
+        found = json.loads(_ask("/config").decode("utf-8"))
+        rules = Rules(_sites(found.get("blockDomains")), _sites(found.get("allowedSites")) if found.get("webFilterEnabled") else None)
     except (OSError, ValueError, AttributeError):
         try:
-            sites = [site for site in json.loads(saved.read_text(encoding="utf-8")) if _clean(site) == site and site]
-        except (OSError, ValueError, TypeError):
-            sites = []
-        return sites
+            last = json.loads(saved.read_text(encoding="utf-8"))
+            if isinstance(last, list):   # written by older versions
+                last = {"blocked": last}
+            return Rules(_sites(last.get("blocked")), None if last.get("allowed") is None else _sites(last["allowed"]))
+        except (OSError, ValueError, TypeError, AttributeError):
+            return Rules()
     try:
         saved.parent.mkdir(parents=True, exist_ok=True)
-        saved.write_text(json.dumps(sites), encoding="utf-8")
+        saved.write_text(json.dumps(rules._asdict()), encoding="utf-8")
     except OSError:
         pass
-    return sites
+    return rules
+
+
+def tell_strictblocker(data_dir: Path) -> None:
+    """Says that the filter is on in this open profile. Without this, StrictBlocker closes its Firefox window."""
+    try:
+        _ask("/heartbeat?b=trickster3&dir=" + quote(str(data_dir), safe=""))
+    except (OSError, ValueError):
+        pass   # StrictBlocker isn't running
+
+
+def _sites(found: Any) -> list[str]:
+    return sorted({_clean(site) for site in found or []} - {""})
 
 
 def _clean(site: Any) -> str:
@@ -99,14 +129,14 @@ def route(proxy: dict[str, Any] | None) -> str:
     return f"{kind} {host}:{int(proxy['port'])}"
 
 
-def script(proxy: dict[str, Any] | None, extra: list[str] | None = None) -> str:
-    return _SCRIPT % tuple(json.dumps(x) for x in (ADULT_HOSTS, ADULT_HINTS, SEX_SAFE, extra or [], route(proxy)))
+def script(proxy: dict[str, Any] | None, rules: Rules = Rules()) -> str:
+    return _SCRIPT % tuple(json.dumps(x) for x in (ADULT_HOSTS, ADULT_HINTS, SEX_SAFE, rules.blocked, rules.allowed, route(proxy)))
 
 
-def preferences(proxy: dict[str, Any] | None) -> dict[str, Any]:
+def preferences(proxy: dict[str, Any] | None, rules: Rules) -> dict[str, Any]:
     return {
         "network.proxy.type": 2,
-        "network.proxy.autoconfig_url": "data:application/x-ns-proxy-autoconfig," + quote(script(proxy, your_blocked_sites())),
+        "network.proxy.autoconfig_url": "data:application/x-ns-proxy-autoconfig," + quote(script(proxy, rules)),
         "network.proxy.failover_direct": False,
         "network.proxy.allow_bypass": False,
     }

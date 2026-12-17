@@ -73,6 +73,9 @@ Every profile on every platform has the adult-site filter, including private win
   Only Trickster's own profile folders are watched, never the person's normal Firefox.
 - Windows and macOS: connection rules written into each Firefox profile at every launch (`windows/trickster/content_filter.py`).
   Firefox refuses unsigned add-ons, so this isn't one. Blocked sites show "The proxy server is refusing connections".
-  It also blocks sites from the StrictBlocker app's own block list. Page exceptions and allow-list mode are not supported.
+  It also follows the StrictBlocker app's own block list and website allow-list. An open profile closes if those get stricter.
+  Page exceptions are not supported: the whole site stays blocked.
+- While StrictBlocker is installed, every page on Android is also checked by that app (`StrictBlockerLink.kt`), and desktop
+  profiles report to it (`guard.py`) so it doesn't close their Firefox windows.
 
 The lists in `content_filter.py` and the Android `background.js` must stay the same; a test checks this.

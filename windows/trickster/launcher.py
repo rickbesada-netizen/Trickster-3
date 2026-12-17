@@ -14,7 +14,7 @@ from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
-from . import guard
+from . import content_filter, guard
 from .content_filter import preferences as filter_preferences
 from .credentials import get_proxy_password
 from .profiles import TEMP_PROFILE_ROOT, profile_path
@@ -126,7 +126,8 @@ def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = N
                 options.set_preference("network.proxy.socks_remote_dns", True)
 
     # Last, so it always wins: the adult-site filter, which also carries the proxy chosen above.
-    for name, value in filter_preferences(proxy).items():
+    options.strictblocker_rules = content_filter.your_rules()
+    for name, value in filter_preferences(proxy, options.strictblocker_rules).items():
         options.set_preference(name, value)
     options.set_preference("network.proxy.socks5_remote_dns", True)
 
@@ -192,7 +193,7 @@ def open_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> 
         kwargs["start_new_session"] = True
     process = subprocess.Popen(args, **kwargs)
     guard.watch(profile, data_dir, preferences["network.proxy.autoconfig_url"], before,
-                alive=lambda: process.poll() is None, close=lambda: guard.stop_process(process))
+                alive=lambda: process.poll() is None, close=lambda: guard.stop_process(process), rules=options.strictblocker_rules)
     return process
 
 
@@ -208,7 +209,7 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
     driver = webdriver.Firefox(service=Service(), options=options)
     closing = driver.service.process
     guard.watch(profile, data_dir, options.preferences["network.proxy.autoconfig_url"], before,
-                alive=lambda: closing.poll() is None and guard.in_use(data_dir), close=driver.quit)
+                alive=lambda: closing.poll() is None and guard.in_use(data_dir), close=driver.quit, rules=options.strictblocker_rules)
     try:
         proxy = settings.get("proxy") or {}
         password_ref = proxy.get("password_ref")

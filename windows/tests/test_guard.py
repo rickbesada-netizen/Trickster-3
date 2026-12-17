@@ -56,6 +56,15 @@ class GuardTests(unittest.TestCase):
             self.watch.run(every=0)
         self.watch.close.assert_called_once(); told.assert_called_once_with("Test", guard.CHANGED)
 
+    def test_reports_to_strictblocker_and_closes_on_stricter_rules(self):
+        self.watch.rules = content_filter.Rules(["a.test"])
+        with mock.patch.object(content_filter, "tell_strictblocker") as told, mock.patch.object(content_filter, "your_rules") as now:
+            now.return_value = content_filter.Rules(["a.test"])
+            self.assertIsNone(self.watch.report()); self.assertIsNone(self.watch.report()); told.assert_called_once_with(self.folder)
+            self.watch.next_report = 0; now.return_value = content_filter.Rules(["a.test", "b.test"])
+            self.watch.run(every=0)
+        self.watch.close.assert_called_once(); self.assertEqual(self.watch.reason, guard.RULES)
+
 
 @unittest.skipUnless(os.environ.get("TRICKSTER_FIREFOX_TEST"), "needs a real Firefox; runs in CI")
 class RealFirefoxGuardTests(unittest.TestCase):
@@ -74,7 +83,7 @@ class RealFirefoxGuardTests(unittest.TestCase):
     def test_tampering_closes_it_and_it_opens_again(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, \
              mock.patch("trickster.profiles.PROFILE_ROOT", Path(folder) / "Profiles"), \
-             mock.patch.object(content_filter, "your_blocked_sites", return_value=[]), \
+             mock.patch.object(content_filter, "your_rules", return_value=content_filter.Rules()), \
              mock.patch.dict(os.environ, {"MOZ_HEADLESS": "1"}):
             profile = create_profile("Guarded", "guarded")
             data = Path(folder) / "Profiles" / "guarded" / "firefox-data"; prefs = data / "prefs.js"
