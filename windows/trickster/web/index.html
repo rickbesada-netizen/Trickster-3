@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; connect-src *">
+<!-- the window library answers the page's calls with eval on macOS, so 'unsafe-eval' has to stay; nothing is loaded from the internet -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval'; object-src 'none'; frame-src 'none'">
 <title>Trickster 3</title>
 <link rel="stylesheet" href="style.css">
 </head>
