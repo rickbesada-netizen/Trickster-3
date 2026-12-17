@@ -34,6 +34,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var count: TextView
     private var groupFilter: String? = null
     private var limit = PAGE
+    private var clientFilter: String? = null
+    private var attentionOnly = false
+    private var sortBy = 0          // which column, and which way
+    private var sortDown = false
+    private lateinit var headers: List<TextView>
     private lateinit var sync: CloudSync
     private var syncing = false
     private var pendingConfigProfile: String? = null
@@ -120,7 +125,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         profiles = Profiles(this); Cloud.init(this); sync = CloudSync(this, profiles)
-        groupFilter = savedInstanceState?.getString("group")
+        groupFilter = savedInstanceState?.getString("group"); clientFilter = savedInstanceState?.getString("client")
+        attentionOnly = savedInstanceState?.getBoolean("attention") ?: false
+        getPreferences(MODE_PRIVATE).let { sortBy = it.getInt("sort", 0); sortDown = it.getBoolean("sort_down", false) }
         val wide = resources.configuration.screenWidthDp >= 600
         val view = getPreferences(MODE_PRIVATE)
         val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Ui.BG) }
@@ -173,7 +180,10 @@ class MainActivity : AppCompatActivity() {
 
         // The table. Swipe sideways for the rest of the columns, or turn the phone.
         val table = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        table.addView(row(Ui.SIDEBAR, COLUMNS.map { Ui.text(this, it.first, 12f, Ui.MUTED, true) })); table.addView(Ui.line(this))
+        headers = COLUMNS.mapIndexed { i, c -> Ui.text(this, c.first, 12f, Ui.MUTED, true).apply {
+            minHeight = dp(32); gravity = Gravity.CENTER_VERTICAL
+            if (i < COLUMNS.size - 1) setOnClickListener { sort(i) } } }
+        table.addView(row(Ui.SIDEBAR, headers)); table.addView(Ui.line(this))
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         table.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
         main.addView(HorizontalScrollView(this).apply { isFillViewport = true; addView(table, android.widget.FrameLayout.LayoutParams(-2, -1)) }, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -194,6 +204,7 @@ class MainActivity : AppCompatActivity() {
     private fun reload() {
         all = profiles.list()
         if (groupFilter != null && all.none { it.group == groupFilter }) groupFilter = null
+        if (clientFilter != null && all.none { it.client == clientFilter }) clientFilter = null
         drawMenu(); render()
     }
 
@@ -203,7 +214,8 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Sign out") { _, _ -> Cloud.signOut(); reload() }.setNegativeButton("Cancel", null).show()
     }
 
-    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString("group", groupFilter) }
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString("group", groupFilter)
+        out.putString("client", clientFilter); out.putBoolean("attention", attentionOnly) }
 
     private fun signInDialog() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -274,12 +286,20 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(if (chosen) Ui.RAISED else Ui.SIDEBAR) }
             setOnClickListener { tap() }
         }, LinearLayout.LayoutParams(-1, -2))
-        fun choose(g: String?) { groupFilter = g; limit = PAGE; drawMenu(); render() }
+        fun choose(g: String?) { groupFilter = g; clientFilter = null; attentionOnly = false; limit = PAGE; drawMenu(); render() }
+        val everything = groupFilter == null && clientFilter == null && !attentionOnly
         menu.addView(Ui.text(this, "Trickster 3", 18f, Ui.TEXT, true).apply { setPadding(dp(8), 0, 0, 0) })
         label("Browser profile")
-        item("Profile List", groupFilter == null) { choose(null) }
+        item("Profile List", everything) { choose(null) }
+        val clients = all.map { it.client }.filter { it.isNotBlank() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+        if (clients.isNotEmpty()) item(clientFilter?.let { "Client: $it" } ?: "Clients  ${clients.size}", clientFilter != null) {
+            AlertDialog.Builder(this).setTitle("Show one client").setItems(clients.map { c -> "$c (${all.count { it.client == c }})" }.toTypedArray()) { _, i ->
+                choose(null); clientFilter = clients[i]; drawMenu(); render()
+            }.setNegativeButton("Close", null).show()
+        }
         label("Groups")
-        item("All Profiles  ${all.size}", groupFilter == null) { choose(null) }
+        item("All Profiles  ${all.size}", everything) { choose(null) }
+        item("Needs attention  ${all.count { it.needsAttention }}", attentionOnly) { choose(null); attentionOnly = true; drawMenu(); render() }
         all.groupingBy { it.group }.eachCount().toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (g, n) ->
             if (g.isNotBlank()) item("$g  $n", groupFilter == g) { choose(g) } }
         label("Cloud sync")
@@ -298,16 +318,53 @@ class MainActivity : AppCompatActivity() {
         menu.addView(Ui.text(this, "Build ${BuildConfig.VERSION_CODE}", 12f, Ui.MUTED).apply { setPadding(dp(8), dp(6), 0, 0) })
     }
 
+    private fun sort(column: Int) {
+        if (column == sortBy) sortDown = !sortDown else { sortBy = column; sortDown = column == 4 }   // newest first for "Last opened"
+        getPreferences(MODE_PRIVATE).edit().putInt("sort", sortBy).putBoolean("sort_down", sortDown).apply()
+        render()
+    }
+
+    private fun sorted(rows: List<Profile>): List<Profile> {
+        val text = String.CASE_INSENSITIVE_ORDER
+        fun proxyHost(p: Profile) = p.json.optJSONObject("settings")?.optJSONObject("proxy")?.optString("host") ?: ""
+        val order: Comparator<Profile> = when (sortBy) {
+            1 -> compareBy(text) { it.name }
+            2 -> compareBy(text) { it.group }
+            3 -> compareBy(text) { proxyHost(it) }
+            4 -> compareBy { it.lastOpened }
+            else -> compareBy { it.number }
+        }
+        return rows.sortedWith(if (sortDown) order.reversed() else order).sortedByDescending { it.pinned }   // pinned ones stay on top
+    }
+
+    private fun checkProxy(p: Profile) {
+        status.text = "Checking the connection for ${p.name}..."
+        background({ ProxyCheck.run(profiles.proxy(p)) }) { text, problem ->
+            status.text = ""
+            AlertDialog.Builder(this).setTitle(p.name).setMessage(text ?: problem).setPositiveButton("Done", null).show()
+        }
+    }
+
+    private fun notesDialog(p: Profile) {
+        val e = EditText(this).apply { setText(p.notes); minLines = 4; gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
+        AlertDialog.Builder(this).setTitle("Notes for ${p.name}").setMessage("Kept on this phone. Notes aren't encrypted, so don't put passwords here.").setView(pad(e))
+            .setPositiveButton("Save") { _, _ -> attempt { profiles.edit(p.id) { it.put("notes", e.text.toString().trim().take(5000)) } } }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun render() {
         val q = search.text.toString().trim().lowercase()
-        val shown = all.filter { groupFilter == null || it.group == groupFilter }
-            .filter { q.isEmpty() || "${it.name} ${it.group} ${it.client}".lowercase().contains(q) || it.number.toString() == q }
-        crumb.text = "Dashboard / Browser Profile / ${groupFilter ?: "Profile List"}"
+        val shown = sorted(all.filter { groupFilter == null || it.group == groupFilter }
+            .filter { (clientFilter == null || it.client == clientFilter) && (!attentionOnly || it.needsAttention) }
+            .filter { q.isEmpty() || "${it.name} ${it.group} ${it.client} ${it.notes}".lowercase().contains(q) || it.number.toString() == q })
+        headers.forEachIndexed { i, h -> h.text = COLUMNS[i].first + if (i != sortBy) "" else if (sortDown) " ▼" else " ▲" }
+        crumb.text = "Dashboard / Browser Profile / ${groupFilter ?: clientFilter ?: if (attentionOnly) "Needs attention" else "Profile List"}"
         count.text = if (shown.size == all.size) "${all.size} profiles" else "${shown.size} of ${all.size} profiles"
         list.removeAllViews()
         for (p in shown.take(limit)) {
             val name = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            name.addView(Ui.text(this, p.name, 14f, Ui.TEXT, true))
+            name.addView(Ui.text(this, (if (p.pinned) "★ " else "") + p.name, 14f, Ui.TEXT, true))
+            if (p.notes.isNotBlank()) name.addView(Ui.text(this, p.notes.lineSequence().first().take(60), 12f, Ui.WARN))
             val androidConfig = p.json.optJSONObject("platform_fingerprints")?.optJSONObject("android")
             val androidSettings = androidConfig?.optJSONObject("settings")
             val deviceLabel = androidSettings?.optString("device_model", "") ?: ""
@@ -342,7 +399,8 @@ class MainActivity : AppCompatActivity() {
             if (p.json.optJSONObject("settings")?.optBoolean("private_browsing", false) == true) "on" else "off"
         AlertDialog.Builder(this).setTitle(p.name).setItems(arrayOf(
             "Open", "Rename", "Group", "Start page", "Proxy", "Fingerprint", "Duplicate",
-            "Delete", "Encrypted full backup", "Restore encrypted backup", "Export portable config", "Import portable config", privateLabel, "WebRTC privacy policy", "Gecko fingerprint resistance"
+            "Delete", "Encrypted full backup", "Restore encrypted backup", "Export portable config", "Import portable config", privateLabel, "WebRTC privacy policy", "Gecko fingerprint resistance",
+            if (p.pinned) "Unpin from top" else "Pin to top", "Notes", "Check connection"
         )) { _, i ->
             when (i) {
                 0 -> openFirst(p)
@@ -380,6 +438,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 13 -> webrtcDialog(p)
                 14 -> resistanceDialog(p)
+                15 -> attempt { profiles.edit(p.id) { it.put("pinned", !p.pinned) } }
+                16 -> notesDialog(p)
+                17 -> checkProxy(p)
             }
         }.setNegativeButton("Close", null).show()
     }
