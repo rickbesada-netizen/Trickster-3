@@ -11,16 +11,19 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=..\app.ico
+; tells Windows to forget the icons it remembers
+ChangesAssociations=yes
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 UninstallDisplayIcon={app}\Trickster3.exe
 
 [Files]
 Source: "..\dist\Trickster3.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\app.ico"; DestDir: "{app}"; DestName: "Trickster3.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Trickster 3"; Filename: "{app}\Trickster3.exe"
-Name: "{autodesktop}\Trickster 3"; Filename: "{app}\Trickster3.exe"; Tasks: desktopicon
+Name: "{group}\Trickster 3"; Filename: "{app}\Trickster3.exe"; IconFilename: "{app}\Trickster3.ico"; AppUserModelID: "Trickster.Trickster3"
+Name: "{autodesktop}\Trickster 3"; Filename: "{app}\Trickster3.exe"; IconFilename: "{app}\Trickster3.ico"; AppUserModelID: "Trickster.Trickster3"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
