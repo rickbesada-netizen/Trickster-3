@@ -41,6 +41,12 @@ class ListTests(unittest.TestCase):
             self.assertEqual(preferences["network.proxy.type"], 2)
             self.assertIn("pornhub.com", preferences["network.proxy.autoconfig_url"])
 
+    def test_every_profile_gets_your_own_sites(self):
+        with mock.patch.object(content_filter, "your_rules", return_value=content_filter.Rules(["casino.test"])):
+            options = launcher._options_for_profile(create_profile("Own"))[0]
+        self.assertIn("casino.test", options.preferences["network.proxy.autoconfig_url"])
+        self.assertEqual(options.strictblocker_rules.blocked, ["casino.test"])
+
     def test_strictblocker_sites_are_remembered_when_it_is_closed(self):
         opener = mock.MagicMock()
         opener.open.return_value.__enter__.return_value.read.return_value = json.dumps(
