@@ -193,7 +193,8 @@ def cleanup_temporary_profiles() -> int:
         if not profile.get("settings", {}).get("temporary"):
             continue
         data_dir = TEMP_PROFILE_ROOT / profile["id"]
-        if any((data_dir / name).exists() for name in ("parent.lock", ".parentlock", "lock")):
+        from .guard import in_use
+        if in_use(data_dir):
             continue
         shutil.rmtree(data_dir, ignore_errors=True)
         delete_profile(profile["id"])

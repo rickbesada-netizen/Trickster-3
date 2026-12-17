@@ -7,7 +7,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import appearance
+from . import appearance, guard
 from .backups import create_backup, restore_backup
 from .api_server import start_api_server
 from .cloud_sync import CloudSync
@@ -46,6 +46,8 @@ class TricksterWindow:
         self.query = tk.StringVar()
         self.query.trace_add("write", lambda *_: self._draw())
         self._build()
+        guard.on_closed = lambda name, reason: self.root.after(0, lambda: self._filter_closed(name, reason))
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh()
         threading.Thread(target=self._check_updates_quietly, daemon=True).start()
 
@@ -102,6 +104,23 @@ class TricksterWindow:
         ttk.Button(actions, text="More", command=self._more).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="Delete", style="Danger.TButton", command=self.delete).pack(side="right")
         ttk.Label(main, textvariable=self.status, style="Muted.TLabel").grid(row=4, column=0, sticky="w")
+
+    def _filter_closed(self, name: str, reason: str) -> None:
+        text = f"{name} was closed because {reason}."
+        self.status.set(text)
+        messagebox.showwarning("StrictBlocker", text + " Open it again to carry on. The filter will be back on.", parent=self.root)
+
+    def close(self) -> None:
+        count = guard.open_count()
+        if count and not messagebox.askokcancel("Close Trickster",
+            f"{count} open profile(s) will close too, because StrictBlocker only protects them while Trickster is running.", parent=self.root):
+            return
+        self._leave()
+
+    def _leave(self) -> None:
+        self.root.withdraw(); self.root.update_idletasks()
+        guard.close_all()
+        self.root.destroy()
 
     def _more(self) -> None:
         menu = tk.Menu(self.root, tearoff=False)
@@ -498,7 +517,7 @@ class TricksterWindow:
         if self._unlock_prompt():
             self.root.deiconify()
         else:
-            self.root.destroy()
+            self._leave()
 
     def automation_api(self) -> None:
         if self.api_server is not None:
@@ -596,7 +615,7 @@ class TricksterWindow:
     def _install_update(self, path) -> None:
         """The installer can't replace Trickster while it is running, so close it, but only after asking."""
         windows = platform.system() == "Windows"
-        what = ("Trickster will close so the installer can replace it."
+        what = ("Trickster and its open profiles will close so the installer can replace it."
             if windows else "The update will open. Quit Trickster, then drag the new version into Applications.")
         if not messagebox.askokcancel("Update ready", what, parent=self.root):
             self.status.set(f"The update is saved here for later: {path}")
@@ -608,7 +627,7 @@ class TricksterWindow:
             self.status.set(f"The installer didn't start ({exc}). You can open it yourself: {path}")
             return
         if windows:
-            self.root.destroy()
+            self._leave()
 
     def diagnostics(self) -> None:
         profile = self._profile()
