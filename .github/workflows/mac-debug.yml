@@ -1,0 +1,38 @@
+name: Mac screen check
+on: { push: { branches: [debug/mac-screen] } }
+permissions: { contents: read }
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: windows } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -q -r requirements.txt
+      - run: |
+          cat > dbg.py <<'P'
+          import os, sys, threading, time, traceback
+          sys.path.insert(0, ".")
+          from trickster import desktop
+          import webview
+          real = webview.start
+          def start(*a, **k):
+              def watch():
+                  w = webview.windows[0]
+                  for i in range(8):
+                      time.sleep(4)
+                      print("DBG", i, "used", desktop_api()._used, "shown", w.events.shown.is_set(), "loaded", w.events.loaded.is_set(), "url", w.real_url, flush=True)
+                      if w.events.loaded.is_set():
+                          try: print("DBG js", w.evaluate_js("document.readyState+' '+typeof window.pywebview+' '+JSON.stringify(Object.keys((window.pywebview||{}).api||{}))+' '+document.querySelector('#crumb').textContent"), flush=True)
+                          except Exception: traceback.print_exc()
+                  os.system("screencapture -x shot.png"); os._exit(0)
+              threading.Thread(target=watch, daemon=True).start()
+              k["debug"] = False
+              real(*a, **k)
+          def desktop_api(): return webview.windows[0]._js_api
+          webview.start = start
+          desktop.main()
+          P
+          PYWEBVIEW_LOG=debug perl -e 'alarm 100; exec @ARGV' python dbg.py 2>&1 | cut -c1-400 || true
