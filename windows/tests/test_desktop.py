@@ -63,6 +63,11 @@ class DesktopTests(unittest.TestCase):
             self.assertIn("error", self.api.call("unlock", {"pin": "wrong"})); self.assertTrue(self.api._locked)
             self.ok("unlock", pin="right"); self.ok("state")
 
+    def test_the_screen_is_one_self_contained_page(self):
+        html = desktop.page()
+        self.assertNotIn('src="', html); self.assertNotIn('href="', html)
+        self.assertEqual((html.count("</script>"), html.count("</style>")), (1, 1))
+
     def test_only_listed_actions_can_be_called(self):
         for name in ("_start", "call", "__init__", "nothing"): self.assertIn("error", self.api.call(name, {}))
 

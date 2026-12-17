@@ -437,6 +437,16 @@ class Api:
         return False
 
 
+def page() -> str:
+    """The whole screen as one page. Given to the window directly, so no local web server is needed (it never answered on some Macs)."""
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    for tag, kind, name in (('<link rel="stylesheet" href="style.css">', "style", "style.css"), ('<script src="app.js"></script>', "script", "app.js")):
+        if html.count(tag) != 1:
+            raise RuntimeError(f"The screen is missing {name}")
+        html = html.replace(tag, f"<{kind}>\n" + (WEB / name).read_text(encoding="utf-8") + f"\n</{kind}>")
+    return html
+
+
 def _smoke(api: Api, window: Any, result: Path) -> None:
     """Used by the build: proves that the packaged app really shows its screen, then closes it."""
     end, text = time.time() + 75, ""
@@ -454,7 +464,7 @@ def main() -> None:
     store.cleanup_temporary_profiles()
     api = Api()
     look = appearance.THEMES[appearance.load()[0]]
-    window = webview.create_window("Trickster 3", url=str(WEB / "index.html"), js_api=api, width=1280, height=820, min_size=(940, 600),
+    window = webview.create_window("Trickster 3", html=page(), js_api=api, width=1280, height=820, min_size=(940, 600),
                                    background_color=look["bg"], text_select=True)
     api._window = window
     window.events.closing += api._closing
