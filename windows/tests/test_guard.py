@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import tempfile
 import time
 import unittest
@@ -65,6 +66,11 @@ class RealFirefoxGuardTests(unittest.TestCase):
             time.sleep(0.5)
         return False
 
+    def running(self):
+        if os.name != "nt": return ""
+        command = "Get-CimInstance Win32_Process -Filter \"name='firefox.exe'\" | ForEach-Object { '{0}<-{1} {2}' -f $_.ProcessId,$_.ParentProcessId,$_.CommandLine.Substring(0,[Math]::Min(150,$_.CommandLine.Length)) }"
+        return subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True).stdout
+
     def test_tampering_closes_it_and_it_opens_again(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, \
              mock.patch("trickster.profiles.PROFILE_ROOT", Path(folder) / "Profiles"), \
@@ -79,9 +85,20 @@ class RealFirefoxGuardTests(unittest.TestCase):
                 self.assertIsNone(first.poll(), "a normal profile must stay open")
                 self.assertTrue(guard.in_use(data))
                 with self.assertRaises(RuntimeError): launcher.open_firefox(profile)
-                prefs.write_text(prefs.read_text(errors="replace").replace('"network.proxy.type", 2', '"network.proxy.type", 0'))
-                self.assertTrue(self.wait(lambda: first.poll() is not None, 30), "tampering must close the profile")
-                self.assertTrue(self.wait(lambda: not guard.in_use(data), 20), "the profile must be free again")
+                closed = mock.Mock()
+                def tamper():
+                    # A real change stays in Firefox's memory. This one is only in the file, so keep putting it back.
+                    if first.poll() is not None: return True
+                    try:
+                        text = prefs.read_text(errors="replace")
+                        if '"network.proxy.type", 0' not in text: prefs.write_text(text.replace('"network.proxy.type", 2', '"network.proxy.type", 0'))
+                    except OSError:
+                        pass
+                    return False
+                with mock.patch.object(guard, "on_closed", closed):
+                    self.assertTrue(self.wait(tamper, 40), "tampering must close the profile: " + self.running())
+                    self.assertTrue(self.wait(lambda: closed.called, 10)); self.assertEqual(closed.call_args.args, ("Guarded", guard.CHANGED))
+                self.assertTrue(self.wait(lambda: not guard.in_use(data), 20), "the profile must be free again: " + self.running())
                 second = launcher.open_firefox(profile)
                 time.sleep(6); self.assertIsNone(second.poll(), "it must open again")
                 self.assertEqual(guard.open_count(), 1)
