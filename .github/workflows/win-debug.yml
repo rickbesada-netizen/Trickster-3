@@ -10,27 +10,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: python -m pip install -q -r requirements.txt
+      - run: python -m pip install -q -r requirements.txt pillow
       - shell: bash
         run: |
-          cat > t.py <<'P'
-          import time, keyring
-          from trickster import cloud_sync as c, credentials, profiles
-          rows=[{"profile_id":f"profile_{i:04}","config":{"group":"General"},"proxy":{"server":f"http://p{i}.test:8080","username":"u","password":"p"} if i%2 else None} for i in range(1090)]
-          cs=c.CloudSync(); cs._get=lambda k:"org"
-          cs._call=lambda path: rows[int(path.split("offset=")[1]):][:500]
-          cost={}
-          def timed(n,f):
-              def g(*a,**k):
-                  t=time.perf_counter()
-                  try: return f(*a,**k)
-                  finally: cost[n]=cost.get(n,0)+time.perf_counter()-t
-              return g
-          for n in ("set_proxy_password","delete_proxy_password","create_profile","save_profile"): setattr(c,n,timed(n,getattr(c,n)))
-          t=time.perf_counter(); print("SPEED", cs.sync_profiles(), "total", round(time.perf_counter()-t,1), {k:round(v,1) for k,v in cost.items()})
-          t=time.perf_counter(); profiles.list_profiles(); print("SPEED list", round(time.perf_counter()-t,1))
-          for n in (1200,1400,2500):
-              try: keyring.set_password("T3test","k","x"*n); print("SPEED vault", n, "ok")
-              except Exception as e: print("SPEED vault", n, "FAILED", e)
-          P
           python t.py
+      - shell: bash
+        run: |
+          cat > shot.py <<'P'
+          import subprocess, sys, time, base64, io
+          from PIL import ImageGrab
+          p=subprocess.Popen([sys.executable,"run_gui.py"]); time.sleep(25)
+          im=ImageGrab.grab(); print("SPEED screen", im.size, p.poll())
+          w,h=im.size; bar=im.crop((0,h-60,w,h)).convert("RGB"); b=io.BytesIO(); bar.save(b,"PNG"); print("BAR "+base64.b64encode(b.getvalue()).decode())
+          im.thumbnail((900,700)); b=io.BytesIO(); im.convert("RGB").save(b,"JPEG",quality=60); print("FULL "+base64.b64encode(b.getvalue()).decode())
+          p.kill()
+          P
+          python shot.py

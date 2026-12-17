@@ -80,6 +80,8 @@ class Api:
         self._leaving = False
         self._update: dict[str, Any] | None = None
         self._used: set[str] = set()
+        self._progress = ""
+        self._pulling = threading.Lock()
         guard.on_closed = lambda name, reason: self._say(
             f"{name} was closed because {reason}. Open it again to carry on. The filter will be back on.", "filter")
 
@@ -150,7 +152,7 @@ class Api:
     def _do_pulse(self) -> dict[str, Any]:
         with self._lock:
             events, self._events = self._events, []
-        return {"open": self._running(), "events": events}
+        return {"open": self._running(), "events": events, "progress": self._progress}
 
     # ---- profiles ----
     def _do_create(self, name: str) -> str:
@@ -311,12 +313,26 @@ class Api:
         return len(threads)
 
     # ---- account ----
-    def _do_sign_in(self, email: str, password: str) -> dict[str, int]:
-        self._cloud.sign_in(email.strip(), password)
-        return self._cloud.sync_profiles()
+    def _do_sign_in(self, email: str, password: str) -> None:
+        self._cloud.sign_in(email.strip(), password)   # the screen asks for the profiles next, so this returns at once
 
     def _do_pull(self) -> dict[str, int]:
-        return self._cloud.sync_profiles()
+        if not self._pulling.acquire(blocking=False):
+            raise Problem("Your profiles are already being copied.")
+        seen = [""]
+
+        def progress(stage: str, done: int, total: int) -> None:
+            if self._leaving:
+                raise Problem("Stopped. The rest is copied next time.")
+            if stage == "passwords" and seen[0] != stage:
+                self._say("Your profiles are here.", "refresh")
+            seen[0] = stage
+            self._progress = f"Copying {'your profiles' if stage == 'profiles' else 'proxy passwords'}: {done:,} of {total:,}"
+        try:
+            return self._cloud.sync_profiles(progress)
+        finally:
+            self._progress = ""
+            self._pulling.release()
 
     def _do_sign_out(self) -> None:
         self._cloud.sign_out()
@@ -432,6 +448,7 @@ class Api:
     def _closing(self) -> bool:
         """Profiles can't stay open without the filter watcher, so ask before closing them too."""
         if self._leaving or not guard.open_count():
+            self._leaving = True
             return True
         self._say(str(guard.open_count()), "confirm_close")
         return False
@@ -447,6 +464,19 @@ def page() -> str:
     return html
 
 
+def _taskbar_icon(window: Any) -> None:
+    """Windows: without its own name and icon, the taskbar can keep showing the picture it remembers from an older version."""
+    try:
+        from System import Action
+        from System.Drawing import Icon
+        form = window.native
+        icon = Icon(str(Path(__file__).with_name("app.ico")))
+        form.Invoke(Action(lambda: setattr(form, "Icon", icon)))
+        window.icon_set = True
+    except Exception as exc:   # only cosmetic
+        print(f"Couldn't set the taskbar icon: {exc}", file=sys.stderr)
+
+
 def _smoke(api: Api, window: Any, result: Path) -> None:
     """Used by the build: proves that the packaged app really shows its screen, then closes it."""
     end, text = time.time() + 75, ""
@@ -455,6 +485,8 @@ def _smoke(api: Api, window: Any, result: Path) -> None:
         if {"boot", "state", "pulse"} <= api._used:
             text = str(window.evaluate_js("document.querySelector('#crumb').textContent + ' | ' + document.querySelector('#count').textContent + ' | ' + getComputedStyle(document.body).backgroundColor"))
             break
+    if platform.system() == "Windows" and not getattr(window, "icon_set", False):
+        text = "no taskbar icon"
     result.write_text(("ok " + text) if "Profile List" in text else f"failed: {sorted(api._used)} {text}", encoding="utf-8")
     api._do_quit()
 
@@ -462,12 +494,17 @@ def _smoke(api: Api, window: Any, result: Path) -> None:
 def main() -> None:
     import webview
     store.cleanup_temporary_profiles()
+    if platform.system() == "Windows":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Trickster.Trickster3")   # the same name as in the installer
     api = Api()
     look = appearance.THEMES[appearance.load()[0]]
     window = webview.create_window("Trickster 3", html=page(), js_api=api, width=1280, height=820, min_size=(940, 600),
                                    background_color=look["bg"], text_select=True)
     api._window = window
     window.events.closing += api._closing
+    if platform.system() == "Windows":
+        window.events.shown += lambda: _taskbar_icon(window)
     smoke = os.environ.get("TRICKSTER_SMOKE_FILE")
     if smoke:
         threading.Thread(target=_smoke, args=(api, window, Path(smoke)), daemon=True).start()

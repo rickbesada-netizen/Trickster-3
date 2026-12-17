@@ -5,13 +5,14 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from importlib.resources import files
-from typing import Any
+from typing import Any, Callable
 
 import keyring
 
 from .credentials import delete_proxy_password, set_proxy_password
-from .profiles import PROFILE_ROOT, create_profile, list_profiles, save_profile
+from .profiles import PROFILE_ROOT, create_profile, list_profiles, load_profile, save_profile
 
 SERVICE = "Trickster3.Cloud"
 CONFIG = json.loads(files("trickster").joinpath("cloud_config.json").read_text(encoding="utf-8"))
@@ -27,6 +28,7 @@ class CloudSync:
     def __init__(self) -> None:
         self.base = CONFIG["supabase_url"].rstrip("/")
         self.anon = CONFIG["supabase_anon_key"]
+        self._access: str | None = None
 
     def _get(self, key: str) -> str | None:
         try:
@@ -45,6 +47,15 @@ class CloudSync:
             keyring.delete_password(SERVICE, key)
         except Exception:
             pass
+
+    def _keep_session(self, session: dict[str, Any]) -> None:
+        """Windows' vault refuses long values, so the hourly access token may only be kept in memory. The refresh token replaces it."""
+        self._access = session["access_token"]
+        self._set("refresh", session["refresh_token"])
+        try:
+            self._set("access", self._access)
+        except CloudSyncError:
+            self._delete("access")
 
     def signed_in(self) -> bool:
         return bool(self._get("refresh"))
@@ -76,8 +87,8 @@ class CloudSync:
             except Exception:
                 message = body[:300]
             raise CloudSyncError(f"Cloud request failed ({exc.code}): {message or 'Unknown error'}") from exc
-        except urllib.error.URLError as exc:
-            raise CloudSyncError(f"Cloud connection failed: {exc.reason}") from exc
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            raise CloudSyncError("Couldn't reach your Trickster account. Check your internet connection and try again.") from exc
 
     def sign_in(self, email: str, password: str) -> None:
         session = self._request("/auth/v1/token?grant_type=password", {"email": email, "password": password})
@@ -89,20 +100,26 @@ class CloudSync:
         )
         if not memberships:
             raise CloudSyncError("This account has no Trickster organisation. Sign in on Trickster 2 for Windows once first.")
-        self._set("access", session["access_token"])
-        self._set("refresh", session["refresh_token"])
+        self._keep_session(session)
         self._set("email", email)
         self._set("org", memberships[0]["org_id"])
 
     def sign_out(self) -> None:
+        self._access = None
         for key in ("access", "refresh", "email", "org"):
             self._delete(key)
 
     def _token(self) -> str:
-        token = self._get("access")
-        if not token:
+        token = self._access or self._get("access")
+        return token or self._refresh()
+
+    def _refresh(self) -> str:
+        refresh = self._get("refresh")
+        if not refresh:
             raise CloudSyncError("Sign in to your Trickster account first.")
-        return token
+        session = self._request("/auth/v1/token?grant_type=refresh_token", {"refresh_token": refresh})
+        self._keep_session(session)
+        return session["access_token"]
 
     def _call(self, path: str) -> Any:
         try:
@@ -110,13 +127,7 @@ class CloudSync:
         except CloudSyncError as exc:
             if not str(exc).startswith("Cloud request failed (401)"):
                 raise
-        refresh = self._get("refresh")
-        if not refresh:
-            raise CloudSyncError("Your cloud session expired. Sign in again.")
-        session = self._request("/auth/v1/token?grant_type=refresh_token", {"refresh_token": refresh})
-        self._set("access", session["access_token"])
-        self._set("refresh", session["refresh_token"])
-        return self._request(path, token=session["access_token"])
+        return self._request(path, token=self._refresh())
 
     @staticmethod
     def _local_id(org: str, profile_name: str) -> str:
@@ -144,7 +155,11 @@ class CloudSync:
             "password_ref": None,
         }
 
-    def sync_profiles(self) -> dict[str, int]:
+    def sync_profiles(self, progress: Callable[[str, int, int], None] = lambda stage, done, total: None) -> dict[str, int]:
+        """Copies the profiles first, then their proxy passwords: the system's password vault is far slower than the rest.
+
+        A profile only gets its cloud_stamp once it is complete, so an interrupted copy carries on next time.
+        """
         org = self._get("org")
         if not org:
             raise CloudSyncError("Sign in first.")
@@ -160,13 +175,16 @@ class CloudSync:
             offset += len(page)
 
         local = {p["id"]: p for p in list_profiles()}
-        added = updated = 0
+        added = updated = skipped = 0
+        secrets: list[tuple[str, str, str, dict[str, Any]]] = []
         removed_file = PROFILE_ROOT / ".cloud-removed.json"
         try:
             removed = set(json.loads(removed_file.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             removed = set()
-        for row in rows:
+        for done, row in enumerate(rows):
+            if done % 25 == 0:
+                progress("profiles", done, len(rows))
             remote_name = str(row.get("profile_id") or "").strip()
             if not remote_name:
                 continue
@@ -174,17 +192,22 @@ class CloudSync:
             if identifier in removed:
                 continue
             config = row.get("config") or {}
-            proxy = self._proxy(row.get("proxy"))
+            try:
+                proxy = self._proxy(row.get("proxy"))
+            except (CloudSyncError, ValueError):   # leave it out rather than open it without its proxy, and carry on with the others
+                skipped += 1
+                continue
             stamp_source = json.dumps({"name": remote_name, "config": config, "proxy": row.get("proxy")}, sort_keys=True)
             stamp = hashlib.sha256(stamp_source.encode()).hexdigest()
             profile = local.get(identifier)
             if profile is None:
-                profile = create_profile(remote_name[:120], identifier)
+                profile = create_profile(remote_name[:120], identifier, exist_ok=True)
                 added += 1
             elif profile.get("cloud_stamp") == stamp:
                 continue
             else:
                 updated += 1
+            new = identifier not in local
 
             profile["name"] = remote_name[:120]
             profile["group"] = str(config.get("group") or "General")[:80]
@@ -200,11 +223,12 @@ class CloudSync:
             embedded_password = urllib.parse.urlsplit(remote_server if "://" in remote_server else "http://" + remote_server).password
             remote_password = str(remote_proxy.get("password") or urllib.parse.unquote(embedded_password or ""))
             if proxy and proxy.get("type") == "http" and proxy.get("username") and remote_password:
-                set_proxy_password(identifier, remote_password)
-                proxy["password_ref"] = identifier
-                profile.pop("proxy_auth_status", None)
+                profile["proxy_auth_status"] = "The proxy password is still being copied from your account."
+                profile.pop("cloud_stamp", None)
+                secrets.append((identifier, remote_password, stamp, proxy))
             else:
-                delete_proxy_password(identifier)
+                if not new:
+                    delete_proxy_password(identifier)
                 if proxy and (remote_password or proxy.get("username")):
                     profile["proxy_auth_status"] = "Authenticated proxy details are present in the account, but this proxy type cannot use them in the desktop build."
                 else:
@@ -212,8 +236,33 @@ class CloudSync:
             profile.setdefault("settings", {})["proxy"] = proxy
             profile.setdefault("sync", {}).update({"enabled": True})
             save_profile(profile)
-        return {"added": added, "updated": updated, "total": len(rows)}
 
+        if secrets:
+            progress("passwords", 0, len(secrets))
+            pool = ThreadPoolExecutor(8)
+            try:
+                for done, job in enumerate(as_completed([pool.submit(self._finish, *item) for item in secrets]), start=1):
+                    job.result()
+                    progress("passwords", done, len(secrets))
+            finally:
+                pool.shutdown(cancel_futures=True)
+        return {"added": added, "updated": updated, "skipped": skipped, "total": len(rows)}
+
+    @staticmethod
+    def _finish(identifier: str, password: str, stamp: str, proxy: dict[str, Any]) -> None:
+        try:
+            if load_profile(identifier)["settings"].get("proxy") != proxy:
+                return   # changed here in the meantime, so this password no longer belongs to it
+            set_proxy_password(identifier, password)
+            profile = load_profile(identifier)   # again: the vault is slow, and it may have been renamed or opened
+        except FileNotFoundError:
+            return
+        if profile["settings"].get("proxy") != proxy:
+            return
+        profile["settings"]["proxy"]["password_ref"] = identifier
+        profile["cloud_stamp"] = stamp
+        profile.pop("proxy_auth_status", None)
+        save_profile(profile)
 
     @staticmethod
     def _portable_profile(profile: dict[str, Any]) -> dict[str, Any]:
@@ -239,7 +288,6 @@ class CloudSync:
 
     def publish_profile(self, profile_id: str) -> dict[str, Any]:
         """Publish a full T3 profile with revision checks; never overwrite a concurrent edit."""
-        from .profiles import load_profile
         org = self._get("org")
         if not org:
             raise CloudSyncError("Sign in first.")
