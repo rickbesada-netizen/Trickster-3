@@ -43,7 +43,7 @@ jobs:
         run: Set-Content -Path trickster/_build.py -Value "BUILD_NUMBER = $env:BUILD_NUMBER"
       - name: Build Windows executable
         working-directory: windows
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --icon app.ico --add-data "trickster/web;trickster/web" --name Trickster3 --add-data "trickster/device-catalogue.json;trickster" --add-data "trickster/cloud_config.json;trickster" --collect-all keyring run_gui.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --icon app.ico --add-data "app.ico;trickster" --add-data "trickster/web;trickster/web" --name Trickster3 --add-data "trickster/device-catalogue.json;trickster" --add-data "trickster/cloud_config.json;trickster" --collect-all keyring run_gui.py
       - name: Open the finished app to prove its screen works
         working-directory: windows
         shell: pwsh

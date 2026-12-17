@@ -51,13 +51,13 @@ def validate_profile(data: dict[str, Any]) -> None:
             raise ValueError(f"Profile is missing its {section} settings.")
 
 
-def create_profile(name: str, profile_id: str | None = None) -> dict[str, Any]:
+def create_profile(name: str, profile_id: str | None = None, *, exist_ok: bool = False) -> dict[str, Any]:
     clean_name = name.strip()
     if not clean_name:
         raise ValueError("Profile name cannot be empty.")
     identifier = profile_id or uuid.uuid4().hex[:12]
     folder = profile_path(identifier)
-    folder.mkdir(parents=True, exist_ok=False)
+    folder.mkdir(parents=True, exist_ok=exist_ok)
     timestamp = now_iso()
     data: dict[str, Any] = {
         "schema_version": 2,

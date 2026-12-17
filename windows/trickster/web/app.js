@@ -222,8 +222,14 @@ const more = (p, at) => menu(at, [
   { label: 'Encrypted backup', run: () => modal({ title: 'Encrypted backup', text: 'Choose a password of at least 10 characters. Without it, the backup can’t be opened.', body: field('Backup password', 'v', '', { type: 'password' }), acts: [{ label: 'Cancel' }, { label: 'Choose where to save', main: true, run: async m => { const r = await call('backup', { id: p.id, password: m.get('v') }); if (!r) return false; status('Backup saved: ' + r, 'ok'); } }] }) },
   { label: 'Export settings', run: () => run('Exporting…', () => call('export', { id: p.id }), r => r ? 'Saved: ' + r : 'Nothing was saved.') }, '-',
   { label: 'Delete', bad: true, run: () => confirmBox(`Delete ${p.name}?`, 'This permanently deletes its logins and website data from this computer.' + (p.account ? ' It stays in your Trickster account and in Trickster 2.' : ''), 'Delete', async () => { await call('delete', { id: p.id }); await refresh(); status('Deleted.', 'ok'); }, true) }]);
-const signIn = () => modal({ title: 'Sign in', text: 'Use the same email and password as Trickster 2. Your profiles are copied here, and nothing in Trickster 2 changes.', body: h('div', {}, field('Email', 'email', '', { type: 'email' }), field('Password', 'password', '', { type: 'password' })), acts: [{ label: 'Cancel' }, { label: 'Sign in', main: true, run: async m => { const r = await call('sign_in', { email: m.get('email'), password: m.get('password') }); await refresh(); status(`Signed in. ${r.added} profiles added.`, 'ok'); } }] });
-const pull = async () => { await run('Getting your profiles…', () => call('pull'), r => `${r.total} in your account. ${r.added} added, ${r.updated} updated.`); await refresh(); };
+const signIn = () => modal({ title: 'Sign in', text: 'Use the same email and password as Trickster 2. Your profiles are copied here, and nothing in Trickster 2 changes.', body: h('div', {}, field('Email', 'email', '', { type: 'email' }), field('Password', 'password', '', { type: 'password' })), acts: [{ label: 'Cancel' }, { label: 'Sign in', main: true, run: async m => { status('Signing in…', 'busy'); try { await call('sign_in', { email: m.get('email'), password: m.get('password') }); } catch (e) { status('Not signed in.', 'bad'); throw e; } await refresh(); pull(); } }] });
+let pulling = false;
+const pull = async () => {
+  if (pulling) return;
+  pulling = true;
+  await run('Getting your profiles…', () => call('pull').finally(() => { pulling = false; }), r => `${r.total} in your account. ${r.added} added, ${r.updated} updated.` + (r.skipped ? ` ${r.skipped} left out because their proxy type isn’t supported.` : ''));
+  await refresh();
+};
 const signOut = () => confirmBox('Sign out?', 'Profiles already copied to this computer stay here, with their logins.', 'Sign out', async () => { await call('sign_out'); await refresh(); });
 function health() {
   const a = data.profiles, stat = (n, t) => h('div', {}, h('b', {}, n), t), trouble = a.filter(p => p.warning);
@@ -279,6 +285,7 @@ async function pulse() {
   try {
     const r = await call('pulse'), changed = [...r.open.filter(i => !data.open.includes(i)), ...data.open.filter(i => !r.open.includes(i))];
     data.open = r.open; if (changed.length && !$('shell').hidden) redraw(changed);
+    if (r.progress && pulling) status(r.progress, 'busy');
     for (const e of r.events) {
       if (e.kind === 'confirm_close') confirmBox('Close Trickster?', `${e.text} open profile(s) will close too, because StrictBlocker only protects them while Trickster is running.`, 'Close everything', () => call('quit'));
       else if (e.kind === 'filter') modal({ title: 'StrictBlocker', text: e.text }); else { status(e.text, e.kind === 'bad' ? 'bad' : 'ok'); if (e.kind === 'refresh') await refresh(); }
