@@ -74,7 +74,19 @@ def download(update: dict[str, Any], folder: Path | None = None) -> Path:
     return target
 
 
+def _forget_packaged_settings() -> None:
+    """The installer is started from this packaged app, inherits its settings, and
+    passes them on to the new Trickster it opens at the end. Those settings point
+    at THIS copy's temporary folder, which is gone by then, so the new one crashed
+    with "Failed to load Python DLL ... _MEI...\\python312.dll". Clear them first."""
+    for key in list(os.environ):
+        if key.upper().startswith(("_PYI", "_MEI")):
+            os.environ.pop(key, None)
+    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+
+
 def open_installer(path: Path) -> None:
+    _forget_packaged_settings()
     if platform.system() == "Windows":
         # The installer needs administrator approval. Only this way of opening it shows that prompt.
         os.startfile(str(path))  # type: ignore[attr-defined]

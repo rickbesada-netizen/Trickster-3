@@ -25,10 +25,16 @@ const PAGE = 120;
 
 // ---- status line ----
 function status(text, kind) { $('status').textContent = text; $('status').title = text; $('dot').className = 'dot ' + (kind || ''); }
-async function run(busy, work, done) {
+async function run(busy, work, done, popup) {
   status(busy, 'busy');
   try { const r = await work(); status(typeof done === 'function' ? done(r) : done || 'Done.', 'ok'); return r; }
-  catch (e) { status(e.message, 'bad'); return undefined; }
+  catch (e) {
+    status(e.message, 'bad');
+    // Things the person is waiting on (opening a profile) also show the reason in a
+    // pop-up: the status line at the bottom is easy to miss.
+    if (popup) modal({ title: popup, text: e.message, acts: [{ label: 'OK', main: true, run: () => {} }] });
+    return undefined;
+  }
 }
 
 // ---- pop-ups ----
@@ -185,7 +191,7 @@ async function launch(ids) {
   if (ids.length > 3 && !await new Promise(yes => { const m = confirmBox(`Open ${ids.length} profiles?`, 'Each one uses memory, so this can slow your computer down.', 'Open them', () => yes(true)); m.box.addEventListener('keydown', e => e.key === 'Escape' && yes(false)); m.box.querySelector('.acts button').addEventListener('click', () => yes(false)); })) return;
   ids.forEach(i => opening.add(i)); redraw(ids);
   const name = ids.length === 1 ? (data.profiles.find(p => p.id === ids[0]) || {}).name : `${ids.length} profiles`;
-  await run(`Opening ${name}…`, () => call('open', { ids }), r => ids.length === 1 ? `${name} is open.` : r);
+  await run(`Opening ${name}…`, () => call('open', { ids }), r => ids.length === 1 ? `${name} is open.` : r, `Couldn't open ${name}`);
   ids.forEach(i => opening.delete(i)); await refresh();
 }
 const shut = async ids => { await run('Closing…', () => call('close', { ids }), n => `Closed ${n} profile${n === 1 ? '' : 's'}.`); await refresh(); };
@@ -255,10 +261,14 @@ async function updates(asked) {
   if (asked) status('Checking for updates…', 'busy');
   try {
     const r = await call('update_check');
-    if (r.newest <= r.build) { if (asked) { status(`You’re using the latest version (build ${r.build}).`, 'ok'); } return; }
+    if (r.newest <= r.build) {
+      if (asked) { status(`You’re using the latest version (build ${r.build}).`, 'ok');
+        modal({ title: 'No update needed', text: `You’re using the latest version (build ${r.build}).`, acts: [{ label: 'OK', main: true, run: () => {} }] }); }
+      return;
+    }
     status(`Build ${r.newest} is available.`, 'ok');
     modal({ title: 'Update available', text: `You have build ${r.build}. Build ${r.newest} is ready.` + (data.open.length ? ' Your open profiles will close.' : ''), acts: [{ label: 'Later' }, { label: 'Update now', main: true, run: async m => { m.say('Downloading…'); status(await call('update_install'), 'ok'); } }] });
-  } catch (e) { if (asked) status(e.message, 'bad'); }
+  } catch (e) { if (asked) { status(e.message, 'bad'); modal({ title: 'Couldn’t check for updates', text: e.message, acts: [{ label: 'OK', main: true, run: () => {} }] }); } }
 }
 /** "14", "3-8" or "1,5,20-25" */
 function numbers(text) {
