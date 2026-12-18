@@ -41,9 +41,17 @@ jobs:
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: Set-Content -Path trickster/_build.py -Value "BUILD_NUMBER = $env:BUILD_NUMBER"
+      - name: Bundle geckodriver (opens proxy-with-login profiles; never downloaded at run time)
+        working-directory: windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force trickster/bin | Out-Null
+          Invoke-WebRequest "https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-win64.zip" -OutFile gd.zip
+          Expand-Archive gd.zip -DestinationPath trickster/bin -Force
+          if (-not (Test-Path trickster/bin/geckodriver.exe)) { throw "geckodriver.exe missing" }
       - name: Build Windows executable
         working-directory: windows
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --icon app.ico --add-data "app.ico;trickster" --add-data "trickster/web;trickster/web" --name Trickster3 --add-data "trickster/device-catalogue.json;trickster" --add-data "trickster/cloud_config.json;trickster" --collect-all keyring run_gui.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --icon app.ico --add-data "trickster/bin;trickster/bin" --add-data "app.ico;trickster" --add-data "trickster/web;trickster/web" --name Trickster3 --add-data "trickster/device-catalogue.json;trickster" --add-data "trickster/cloud_config.json;trickster" --collect-all keyring run_gui.py
       - name: Open the finished app to prove its screen works
         working-directory: windows
         shell: pwsh
@@ -95,9 +103,16 @@ jobs:
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: echo "BUILD_NUMBER = $BUILD_NUMBER" > trickster/_build.py
+      - name: Bundle geckodriver (opens proxy-with-login profiles; never downloaded at run time)
+        working-directory: windows
+        run: |
+          mkdir -p trickster/bin
+          arch=$(uname -m); [ "$arch" = "arm64" ] && asset=macos-aarch64 || asset=macos
+          curl -fsSL "https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-$asset.tar.gz" | tar -xz -C trickster/bin
+          chmod +x trickster/bin/geckodriver
       - name: Build macOS app
         working-directory: windows
-        run: python -m PyInstaller --noconfirm --clean --windowed --icon app.icns --add-data "trickster/web:trickster/web" --name Trickster3 --add-data "trickster/device-catalogue.json:trickster" --add-data "trickster/cloud_config.json:trickster" --collect-all keyring run_gui.py
+        run: python -m PyInstaller --noconfirm --clean --windowed --icon app.icns --add-data "trickster/bin:trickster/bin" --add-data "trickster/web:trickster/web" --name Trickster3 --add-data "trickster/device-catalogue.json:trickster" --add-data "trickster/cloud_config.json:trickster" --collect-all keyring run_gui.py
       - name: Open the finished app to prove its screen works
         working-directory: windows
         env:

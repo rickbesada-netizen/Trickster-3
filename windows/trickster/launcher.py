@@ -197,6 +197,19 @@ def open_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> 
     return process
 
 
+def _geckodriver() -> Service:
+    """The Firefox driver for proxy-with-login profiles. The app ships its own copy,
+    so it never has to be downloaded on the person's computer (that download is what
+    failed silently before, so those profiles never opened)."""
+    name = "geckodriver.exe" if os.name == "nt" else "geckodriver"
+    here = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    for candidate in (here / "trickster" / "bin" / name, Path(__file__).resolve().parent / "bin" / name):
+        if candidate.is_file():
+            return Service(executable_path=str(candidate))
+    found = shutil.which("geckodriver")
+    return Service(executable_path=found) if found else Service()
+
+
 def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> webdriver.Firefox:
     """Launch Firefox under WebDriver for diagnostics or profiles requiring proxy authentication.
 
@@ -206,7 +219,12 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
     _ensure_profile_closed(data_dir)
     guard.remove_bypass_addons(data_dir)
     before = guard._stamp(data_dir / "prefs.js")
-    driver = webdriver.Firefox(service=Service(), options=options)
+    try:
+        driver = webdriver.Firefox(service=_geckodriver(), options=options)
+    except Exception as exc:
+        first = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
+        raise RuntimeError(f"Firefox couldn't be started for this proxy profile ({first}). "
+                           "Close any Firefox window using this profile and try again.") from exc
     closing = driver.service.process
     guard.watch(profile, data_dir, options.preferences["network.proxy.autoconfig_url"], before,
                 alive=lambda: closing.poll() is None and guard.in_use(data_dir), close=driver.quit, rules=options.strictblocker_rules)
