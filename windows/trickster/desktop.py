@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from . import appearance, guard, profiles as store
+from . import appearance, guard, profiles as store, taskbar
 from .api_server import start_api_server
 from .backups import create_backup, restore_backup
 from .cloud_sync import CloudSync
@@ -389,6 +389,12 @@ class Api:
                     self._open[id] = (lambda: process.poll() is None, lambda: guard.stop_process(process))
                 if temporary:
                     threading.Thread(target=self._erase_after, args=(process, id), daemon=True).start()
+            # Its own taskbar button with its NO. on it, like Trickster 2.
+            try:
+                number = next((n for n, p in numbered(store.list_profiles()) if p["id"] == id), 0)
+                taskbar.follow(process, id, number)
+            except Exception:
+                pass
             if not temporary:
                 self._edit(id, last_opened=int(time.time() * 1000))
         finally:
