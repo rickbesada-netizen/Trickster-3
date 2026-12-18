@@ -488,6 +488,16 @@ def _smoke(api: Api, window: Any, result: Path) -> None:
             break
     if platform.system() == "Windows" and not getattr(window, "icon_set", False):
         text = "no taskbar icon"
+    # The packaged app must contain what opens proxy-with-login profiles: Selenium's
+    # Firefox driver (loaded lazily, so packaging can miss it) and the bundled geckodriver.
+    try:
+        import importlib
+        importlib.import_module("selenium.webdriver.firefox.webdriver")
+        from .launcher import _geckodriver
+        if not _geckodriver().path or "geckodriver" not in str(_geckodriver().path):
+            text = "no bundled geckodriver"
+    except Exception as exc:
+        text = f"proxy launcher missing: {exc}"
     result.write_text(("ok " + text) if "Profile List" in text else f"failed: {sorted(api._used)} {text}", encoding="utf-8")
     api._do_quit()
 

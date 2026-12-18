@@ -13,6 +13,9 @@ from typing import Any
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
+# Imported by name (not through webdriver.Firefox, which Selenium loads lazily) so the
+# packaged app always contains it - it was left out before, and proxy profiles couldn't open.
+from selenium.webdriver.firefox.webdriver import WebDriver as FirefoxDriver
 
 from . import content_filter, guard
 from .content_filter import preferences as filter_preferences
@@ -210,7 +213,7 @@ def _geckodriver() -> Service:
     return Service(executable_path=found) if found else Service()
 
 
-def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> webdriver.Firefox:
+def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> FirefoxDriver:
     """Launch Firefox under WebDriver for diagnostics or profiles requiring proxy authentication.
 
     Normal browsing uses open_firefox() directly so navigator.webdriver is not enabled.
@@ -220,7 +223,7 @@ def launch_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -
     guard.remove_bypass_addons(data_dir)
     before = guard._stamp(data_dir / "prefs.js")
     try:
-        driver = webdriver.Firefox(service=_geckodriver(), options=options)
+        driver = FirefoxDriver(service=_geckodriver(), options=options)
     except Exception as exc:
         first = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
         raise RuntimeError(f"Firefox couldn't be started for this proxy profile ({first}). "
