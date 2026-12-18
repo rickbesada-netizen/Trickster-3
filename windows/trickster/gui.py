@@ -668,7 +668,7 @@ class TricksterWindow:
             try:
                 platform_settings = profile.get("platform_fingerprints", {}).get(self.platform, {}).get("settings", {})
                 proxy = platform_settings.get("proxy") or profile.get("settings", {}).get("proxy") or {}
-                if proxy.get("password_ref"):
+                if proxy.get("password_ref") and str(proxy.get("type", "http")).lower() not in ("http", "https", "ssl"):
                     if profile.get("settings", {}).get("temporary"):
                         raise RuntimeError("Temporary profiles use native Firefox only; remove proxy authentication first.")
                     driver = launch_firefox(profile)

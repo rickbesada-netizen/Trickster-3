@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ from selenium.webdriver.firefox.service import Service
 # packaged app always contains it - it was left out before, and proxy profiles couldn't open.
 from selenium.webdriver.firefox.webdriver import WebDriver as FirefoxDriver
 
-from . import content_filter, guard
+from . import content_filter, guard, proxy_relay
 from .content_filter import preferences as filter_preferences
 from .credentials import get_proxy_password
 from .profiles import TEMP_PROFILE_ROOT, profile_path
@@ -52,7 +53,7 @@ def _proxy_auth_extension(profile_id: str, username: str, password: str) -> Path
     return path
 
 
-def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = None):
+def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = None, proxy_override: dict | None = None):
     folder = profile_path(str(profile["id"]))
     if profile.get("settings", {}).get("temporary"):
         data_dir = TEMP_PROFILE_ROOT / str(profile["id"])
@@ -64,6 +65,8 @@ def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = N
     platform_name = "windows" if os.name == "nt" else "macos"
     platform_config = profile.get("platform_fingerprints", {}).get(platform_name, {})
     settings = {**profile.get("settings", {}), **platform_config.get("settings", {})}
+    if proxy_override is not None:
+        settings["proxy"] = proxy_override
     fingerprint = platform_config.get("fingerprint") or profile.get("fingerprint", {})
     options = Options()
     options.add_argument("-profile")
@@ -169,13 +172,36 @@ def _ensure_profile_closed(data_dir: Path) -> None:
         raise RuntimeError("This profile is already open in Firefox. Close it before launching or inspecting it again.")
 
 
-def open_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> subprocess.Popen:
-    """Launch normal Firefox directly, without WebDriver automation being exposed to websites."""
-    options, settings, width, height, data_dir = _options_for_profile(profile, firefox_binary)
-    _ensure_profile_closed(data_dir)
+def _relay_for(profile: dict[str, Any]):
+    """For an HTTP proxy with a login: a local relay that logs in for Firefox.
+    Returns (relay, proxy settings pointing Firefox at it), or (None, None)."""
+    platform_name = "windows" if os.name == "nt" else "macos"
+    settings = {**profile.get("settings", {}),
+                **profile.get("platform_fingerprints", {}).get(platform_name, {}).get("settings", {})}
     proxy = settings.get("proxy") or {}
-    if proxy.get("password_ref"):
-        raise RuntimeError("Authenticated proxy profiles must use the managed WebDriver launch so proxy credentials can be supplied.")
+    if not proxy.get("password_ref"):
+        return None, None
+    if not proxy_relay.can_relay(proxy):
+        raise RuntimeError("This profile's SOCKS proxy needs a login, which Firefox can't do. Use the provider's HTTP port instead.")
+    username = proxy.get("username") or ""
+    password = get_proxy_password(str(profile["id"]))
+    if not username or not password:
+        raise RuntimeError("This profile's proxy password is missing. Open the profile's ⚙ (Proxy & start page) and enter it again.")
+    relay = proxy_relay.Relay(str(proxy.get("host", "")).strip(), int(proxy.get("port", 0)), username, password)
+    return relay, {"type": "http", "host": "127.0.0.1", "port": relay.port}
+
+
+def open_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> subprocess.Popen:
+    """Launch normal Firefox directly, without WebDriver automation being exposed to websites.
+    Proxies with a login go through a local relay (proxy_relay), so they open this way too."""
+    relay, relay_proxy = _relay_for(profile)
+    try:
+        options, settings, width, height, data_dir = _options_for_profile(profile, firefox_binary, relay_proxy)
+        _ensure_profile_closed(data_dir)
+    except Exception:
+        if relay:
+            relay.stop()
+        raise
     preferences = options.preferences
     user_js = "\n".join(
         f"user_pref({json.dumps(key)}, {json.dumps(value)});"
@@ -194,7 +220,17 @@ def open_firefox(profile: dict[str, Any], firefox_binary: str | None = None) -> 
         kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         kwargs["start_new_session"] = True
-    process = subprocess.Popen(args, **kwargs)
+    try:
+        process = subprocess.Popen(args, **kwargs)
+    except Exception:
+        if relay:
+            relay.stop()
+        raise
+    if relay:   # the relay lives exactly as long as this Firefox
+        def stop_relay_when_closed():
+            process.wait()
+            relay.stop()
+        threading.Thread(target=stop_relay_when_closed, daemon=True).start()
     guard.watch(profile, data_dir, preferences["network.proxy.autoconfig_url"], before,
                 alive=lambda: process.poll() is None, close=lambda: guard.stop_process(process), rules=options.strictblocker_rules)
     return process

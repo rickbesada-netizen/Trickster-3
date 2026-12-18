@@ -23,6 +23,7 @@ from .backups import create_backup, restore_backup
 from .cloud_sync import CloudSync
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .launcher import launch_firefox, open_firefox
+from . import proxy_relay
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .updater import UpdateError, available_update, download, open_installer
 from .version import BUILD_NUMBER, VERSION
@@ -248,9 +249,12 @@ class Api:
         try:
             profile = store.load_profile(id)
             temporary = bool(profile.get("settings", {}).get("temporary"))
-            if (self._proxy_of(profile) or {}).get("password_ref"):
+            proxy = self._proxy_of(profile) or {}
+            if proxy.get("password_ref") and not proxy_relay.can_relay(proxy):
+                # Only a SOCKS proxy with a login still needs WebDriver; HTTP ones go
+                # through the local relay and open as normal Firefox below.
                 if temporary:
-                    raise Problem("Temporary profiles can't use a proxy with a login.")
+                    raise Problem("Temporary profiles can't use a SOCKS proxy with a login.")
                 driver = launch_firefox(profile)
                 process = driver.service.process
                 data_dir = store.profile_path(id) / "firefox-data"
