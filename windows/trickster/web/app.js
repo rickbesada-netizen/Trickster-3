@@ -219,7 +219,7 @@ function parseProxy(text) {
 function proxyManager(ids) {
   const all = data.profiles, withProxy = all.filter(p => p.proxy), off = withProxy.filter(p => p.proxy_off);
   const which = ids.length ? `${ids.length} ticked profile${ids.length === 1 ? '' : 's'}` : '';
-  const nums = field('Which profiles (NO.)', 'numbers', '', { placeholder: ids.length ? `Leave empty for the ${which}` : 'e.g. 1-500  or  1,5,20-25' });
+  const nums = field('Which profiles (NO.)', 'numbers', '', { placeholder: ids.length ? `Leave empty for the ${which}` : 'all  or  1-500  or  1,5,20-25' });
   const text = h('label', { class: 'field' }, h('span', {}, 'Proxies to give them (one per line, in NO. order; one line = the same proxy for all)'),
     h('textarea', { name: 'text', rows: 6, placeholder: 'host:port:username:password\nhttp://username:password@host:port' }));
   const repeat = h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'repeat' }), ' Reuse the list from the top if there are more profiles than proxies');
@@ -235,7 +235,7 @@ function proxyManager(ids) {
     ] });
   async function act(x, action) {
     const numbers = x.get('numbers').trim();
-    if (!numbers && !ids.length) { x.say('Type the NO.s first, like 1-500 (or tick profiles in the list).'); return false; }
+    if (!numbers && !ids.length) { x.say('Type which profiles first: all, or NO.s like 1-500 (or tick profiles in the list).'); return false; }
     if (action === 'clear' && !await new Promise(yes => confirmBox('Remove the proxies?', 'Their proxy settings and passwords are deleted. To keep them, turn them off instead.', 'Remove', () => yes(true)).box.querySelector('.acts button').addEventListener('click', () => yes(false)))) return false;
     x.say('Working…');
     try {

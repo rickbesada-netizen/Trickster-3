@@ -244,6 +244,8 @@ class Api:
     def _chosen(self, ids: list[str] | None, numbers: str | None) -> list[str]:
         """The profiles a bulk change applies to: the ticked ones, or NO.s like 1-500 or 3,7,20-25."""
         ordered = numbered(store.list_profiles())
+        if numbers and numbers.strip().lower() in ("all", "*", "every", "everything"):
+            return [p["id"] for _n, p in ordered]
         if numbers and numbers.strip():
             wanted: set[int] = set()
             for part in re.split(r"[,\s]+", numbers.strip()):
@@ -259,7 +261,7 @@ class Api:
             keep = set(ids or [])
             chosen = [p["id"] for _n, p in ordered if p["id"] in keep]
         if not chosen:
-            raise Problem("No profiles chosen. Tick some, or type NO.s like 1-500.")
+            raise Problem("No profiles chosen. Tick some, or type NO.s like 1-500, or all.")
         return chosen
 
     @staticmethod
