@@ -112,7 +112,7 @@ function side() {
   $('side').replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
     h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
-    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health),
     h('div', { class: 'label' }, 'Groups'),
     item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
     ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
@@ -150,7 +150,7 @@ const about = p => [h('div', { class: 'sub' }, h('span', { class: 'tag' }, p.gro
   h('button', { class: 'add tiny', onclick: () => ask('Client', 'Client name', p.client, v => call('client', { id: p.id, client: v }), 'Leave it empty to remove the client.') }, p.client ? 'Client: ' + p.client : '+ Add client'),
   p.notes && h('div', { class: 'tiny note-line' }, p.notes.split('\n')[0].slice(0, 90)),
   (isOpen(p) || p.last > 0) && h('div', { class: 'tiny' }, isOpen(p) && h('span', { class: 'tag live' }, 'Open now'), ago(p.last))];
-const badge = p => h('button', { class: 'badge' + (p.warning ? ' warn' : p.proxy ? '' : ' none'), title: p.warning || (p.proxy ? `${p.proxy.type} · ${p.proxy.host}:${p.proxy.port}` : 'Add a proxy'), onclick: () => connection(p) }, p.warning ? 'Needs login' : p.proxy ? 'Configured' : 'No proxy');
+const badge = p => h('button', { class: 'badge' + (p.warning ? ' warn' : p.proxy_off ? ' none' : p.proxy ? '' : ' none'), title: p.warning || (p.proxy ? `${p.proxy.type} · ${p.proxy.host}:${p.proxy.port}` + (p.proxy_off ? ' (turned off)' : '') : 'Add a proxy'), onclick: () => connection(p) }, p.warning ? 'Needs login' : p.proxy_off ? 'Proxy off' : p.proxy ? 'Configured' : 'No proxy');
 const main = p => isOpen(p) && !busy(p) ? h('button', { class: 'btn danger small wide-op', onclick: () => shut([p.id]) }, 'Close') : h('button', { class: 'btn primary small', disabled: busy(p), onclick: () => launch([p.id]) }, busy(p) ? 'Opening…' : 'Launch');
 const ops = p => h('div', { class: 'ops' }, main(p), h('button', { class: 'btn small', title: 'Check the connection', onclick: () => check(p) }, 'Check'), h('button', { class: 'btn small', 'aria-label': 'More for ' + p.name, title: 'More', onclick: e => more(p, e.currentTarget) }, '⚙'));
 function row(p) {
@@ -214,6 +214,37 @@ function parseProxy(text) {
   if (s) { type = s[1].toLowerCase().replace('https', 'http').replace('socks5h', 'socks5'); t = t.slice(s[0].length); }
   let m = t.match(/^([^:@\s]+):([^@\s]*)@([^:\s]+):(\d+)\/?$/); if (m) return { type, host: m[3], port: m[4], username: m[1], password: m[2] };
   m = t.match(/^([^:,\s]+):(\d+)\/?(?:[,:]([^,:]*)(?:[,:](.*))?)?$/); return m ? { type, host: m[1], port: m[2], username: (m[3] || '').trim(), password: (m[4] || '').trim() } : null;
+}
+// ---- proxy manager: change proxies for hundreds or thousands of profiles at once ----
+function proxyManager(ids) {
+  const all = data.profiles, withProxy = all.filter(p => p.proxy), off = withProxy.filter(p => p.proxy_off);
+  const which = ids.length ? `${ids.length} ticked profile${ids.length === 1 ? '' : 's'}` : '';
+  const nums = field('Which profiles (NO.)', 'numbers', '', { placeholder: ids.length ? `Leave empty for the ${which}` : 'e.g. 1-500  or  1,5,20-25' });
+  const text = h('label', { class: 'field' }, h('span', {}, 'Proxies to give them (one per line, in NO. order; one line = the same proxy for all)'),
+    h('textarea', { name: 'text', rows: 6, placeholder: 'host:port:username:password\nhttp://username:password@host:port' }));
+  const repeat = h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'repeat' }), ' Reuse the list from the top if there are more profiles than proxies');
+  const m = modal({ title: 'Proxy manager', big: true,
+    text: `${withProxy.length} of ${all.length} profiles have a proxy` + (off.length ? `, ${off.length} turned off.` : '.') + ' Turned-off proxies are kept, so you can turn them back on.',
+    body: h('div', {}, nums, text, repeat),
+    acts: [
+      { label: 'Turn proxies off', run: x => act(x, 'off') },
+      { label: 'Turn proxies on', run: x => act(x, 'on') },
+      { label: 'Remove proxies', danger: true, run: x => act(x, 'clear') },
+      { label: 'Cancel' },
+      { label: 'Give these proxies', main: true, run: x => act(x, 'assign') },
+    ] });
+  async function act(x, action) {
+    const numbers = x.get('numbers').trim();
+    if (!numbers && !ids.length) { x.say('Type the NO.s first, like 1-500 (or tick profiles in the list).'); return false; }
+    if (action === 'clear' && !await new Promise(yes => confirmBox('Remove the proxies?', 'Their proxy settings and passwords are deleted. To keep them, turn them off instead.', 'Remove', () => yes(true)).box.querySelector('.acts button').addEventListener('click', () => yes(false)))) return false;
+    x.say('Working…');
+    try {
+      const r = await call('proxies', { action, ids, numbers, text: x.box.elements.text.value, repeat: x.box.elements.repeat.checked });
+      x.close(); status(r, 'ok'); picked.clear(); await refresh();
+    } catch (e) { x.say(e.message); }
+    return false;
+  }
+  return m;
 }
 function notes(p) { modal({ title: 'Notes', text: 'Kept on this computer. They aren’t encrypted, so don’t put passwords here.', body: h('label', { class: 'field' }, h('span', {}, p.name), h('textarea', { name: 'v', rows: 6 }, p.notes)), acts: [{ label: 'Cancel' }, { label: 'Save', main: true, run: async m => { await call('notes', { id: p.id, notes: m.get('v') }); await refresh(); } }] }); }
 function groupBox(ids, now) {
@@ -309,7 +340,7 @@ async function start() {
   let wait; $('search').oninput = () => { clearTimeout(wait); wait = setTimeout(() => draw_list(), 120); };
   $('byno-go').onclick = byNumber; $('byno').onkeydown = e => { if (e.key === 'Enter') byNumber(); };
   $('close-all').onclick = () => confirmBox('Close all profiles?', `${data.open.length} open profile(s) will close.`, 'Close all', async () => { await shut(null); });
-  $('picked-open').onclick = () => launch([...picked]); $('picked-close').onclick = () => shut([...picked]); $('picked-group').onclick = () => groupBox([...picked], ''); $('picked-clear').onclick = () => { picked.clear(); draw_list(true); };
+  $('picked-open').onclick = () => launch([...picked]); $('picked-close').onclick = () => shut([...picked]); $('picked-group').onclick = () => groupBox([...picked], ''); $('picked-proxies').onclick = () => proxyManager([...picked]); $('picked-clear').onclick = () => { picked.clear(); draw_list(true); };
   $('list').onscroll = e => { const l = e.target; if (l.scrollTop + l.clientHeight > l.scrollHeight - 900) grow(); };
   $('lock-form').onsubmit = async e => { e.preventDefault(); $('lock-note').textContent = ''; try { await call('unlock', { pin: $('lock-pin').value }); await enter(); } catch (x) { $('lock-note').textContent = x.message; $('lock-pin').select(); } };
   addEventListener('contextmenu', e => { const el = e.target.closest('[data-id]'); if (el) { e.preventDefault(); const p = data.profiles.find(x => x.id === el.dataset.id); more(p, el.querySelector('.ops').lastElementChild); } });

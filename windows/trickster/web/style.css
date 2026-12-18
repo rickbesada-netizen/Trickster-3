@@ -63,3 +63,4 @@ input[type=checkbox]{appearance:none;width:16px;height:16px;margin:0;border:1.5p
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}.stats div{padding:12px;border-radius:10px;background:var(--raised)}.stats b{display:block;font-size:20px}
 @media(max-width:1180px){.hide-small{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.check { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; }

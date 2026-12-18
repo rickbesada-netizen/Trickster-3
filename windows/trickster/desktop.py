@@ -105,7 +105,9 @@ class Api:
         with self._lock:
             self._events.append({"kind": kind, "text": text})
 
-    def _proxy_of(self, profile: dict[str, Any]) -> dict[str, Any] | None:
+    def _proxy_of(self, profile: dict[str, Any], even_if_off: bool = False) -> dict[str, Any] | None:
+        if not even_if_off and profile.get("settings", {}).get("proxy_off"):
+            return None
         own = profile.get("platform_fingerprints", {}).get(self._platform, {}).get("settings", {}).get("proxy")
         return own or profile.get("settings", {}).get("proxy") or None
 
@@ -123,7 +125,7 @@ class Api:
     def _row(self, number: int, p: dict[str, Any]) -> dict[str, Any]:
         own = p.get("platform_fingerprints", {}).get(self._platform, {})
         settings = {**p.get("settings", {}), **own.get("settings", {})}
-        proxy = self._proxy_of(p)
+        proxy = self._proxy_of(p, even_if_off=True)
         last = p.get("last_opened") or 0
         return {
             "id": p["id"], "number": number, "name": p["name"], "group": p.get("group") or "General", "client": p.get("client") or "",
@@ -132,6 +134,7 @@ class Api:
             "device": (own.get("fingerprint") or p.get("fingerprint") or {}).get("device_model") or "Native Firefox",
             "locale": " · ".join(str(x) for x in (settings.get("locale"), settings.get("timezone_id")) if x),
             "proxy": {k: proxy.get(k) or "" for k in ("type", "host", "port", "username")} if proxy else None,
+            "proxy_off": bool(proxy) and bool(p.get("settings", {}).get("proxy_off")),
             "warning": p.get("proxy_auth_status") or "", "private": bool(settings.get("private_browsing")), "temporary": bool(settings.get("temporary")),
             "account": bool(p.get("cloud_id")),
         }
@@ -201,7 +204,7 @@ class Api:
     # ---- proxy and start page ----
     def _do_connection(self, id: str) -> dict[str, Any]:
         profile = store.load_profile(id)
-        proxy = self._proxy_of(profile) or {}
+        proxy = self._proxy_of(profile, even_if_off=True) or {}
         return {"type": proxy.get("type") or "http", "host": proxy.get("host") or "", "port": proxy.get("port") or "", "username": proxy.get("username") or "",
                 "password": get_proxy_password(id) or "", "start_url": profile.get("start_url") or ""}
 
@@ -236,6 +239,119 @@ class Api:
         profile["start_url"] = start
         profile.pop("proxy_auth_status", None)
         store.save_profile(profile)
+
+    # ---- many proxies at once ----
+    def _chosen(self, ids: list[str] | None, numbers: str | None) -> list[str]:
+        """The profiles a bulk change applies to: the ticked ones, or NO.s like 1-500 or 3,7,20-25."""
+        ordered = numbered(store.list_profiles())
+        if numbers and numbers.strip():
+            wanted: set[int] = set()
+            for part in re.split(r"[,\s]+", numbers.strip()):
+                if not part:
+                    continue
+                m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+                if not m:
+                    raise Problem(f"“{part}” isn't a NO. or a range like 1-500.")
+                a, b = int(m.group(1)), int(m.group(2) or m.group(1))
+                wanted.update(range(min(a, b), max(a, b) + 1))
+            chosen = [p["id"] for n, p in ordered if n in wanted]
+        else:
+            keep = set(ids or [])
+            chosen = [p["id"] for _n, p in ordered if p["id"] in keep]
+        if not chosen:
+            raise Problem("No profiles chosen. Tick some, or type NO.s like 1-500.")
+        return chosen
+
+    @staticmethod
+    def _parse_proxy(line: str) -> dict[str, Any]:
+        t, kind = line.strip(), "http"
+        m = re.match(r"^(https?|socks5h?|socks4)://", t, re.I)
+        if m:
+            kind = m.group(1).lower().replace("https", "http").replace("socks5h", "socks5")
+            t = t[m.end():]
+        m = re.fullmatch(r"([^:@\s]+):([^@\s]*)@([^:\s]+):(\d+)/?", t)
+        if m:
+            user, pw, host, port = m.group(1), m.group(2), m.group(3), m.group(4)
+        else:
+            m = re.fullmatch(r"([^:,\s]+):(\d+)/?(?:[,:]([^,:]*)(?:[,:](.*))?)?", t)
+            if not m:
+                raise Problem(f"Couldn't read the proxy “{line.strip()[:60]}”. Use host:port:username:password.")
+            host, port, user, pw = m.group(1), m.group(2), (m.group(3) or "").strip(), (m.group(4) or "").strip()
+        if not 1 <= int(port) <= 65535:
+            raise Problem(f"Bad port in “{line.strip()[:60]}”.")
+        if kind != "http" and (user or pw):
+            raise Problem("SOCKS proxies with a login don't work in Firefox. Use the provider's HTTP port.")
+        return {"type": kind, "host": host, "port": int(port), "username": user, "password": pw}
+
+    def _put_proxy(self, id: str, proxy: dict[str, Any] | None) -> None:
+        profile = store.load_profile(id)
+        settings = profile.setdefault("settings", {})
+        if proxy:
+            settings["proxy"] = {"type": proxy["type"], "host": proxy["host"], "port": proxy["port"],
+                                 "username": proxy["username"] or None, "password_ref": id if proxy["password"] else None}
+            if proxy["password"]:
+                set_proxy_password(id, proxy["password"])
+            else:
+                delete_proxy_password(id)
+        else:
+            settings["proxy"] = None
+            delete_proxy_password(id)
+        settings.pop("proxy_off", None)
+        own = profile.get("platform_fingerprints", {}).get(self._platform, {}).get("settings", {})
+        if own.get("proxy"):
+            own["proxy"] = settings["proxy"]   # otherwise an older per-system copy would still win
+        profile.pop("proxy_auth_status", None)
+        store.save_profile(profile)
+
+    def _do_proxies(self, action: str, ids: list[str] | None = None, numbers: str | None = None,
+                    text: str = "", repeat: bool = False) -> str:
+        """Bulk proxy changes for hundreds or thousands of profiles at once."""
+        chosen = self._chosen(ids, numbers)
+        running = set(self._running())
+        done = skipped = 0
+        if action in ("off", "on"):
+            for id in chosen:
+                profile = store.load_profile(id)
+                if not self._proxy_of(profile, even_if_off=True):
+                    skipped += 1
+                    continue
+                settings = profile.setdefault("settings", {})
+                if action == "off":
+                    settings["proxy_off"] = True
+                else:
+                    settings.pop("proxy_off", None)
+                store.save_profile(profile)
+                done += 1
+            verb = "Turned off" if action == "off" else "Turned on"
+            msg = f"{verb} the proxy for {done} profile{'' if done == 1 else 's'}."
+            if skipped:
+                msg += f" {skipped} had no proxy."
+        elif action == "clear":
+            for id in chosen:
+                self._put_proxy(id, None)
+                done += 1
+            msg = f"Removed the proxy from {done} profile{'' if done == 1 else 's'}."
+        elif action == "assign":
+            lines = [l for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
+            if not lines:
+                raise Problem("Paste at least one proxy, one per line.")
+            proxies = [self._parse_proxy(l) for l in lines]
+            if len(proxies) == 1:
+                plan = [(id, proxies[0]) for id in chosen]             # the same proxy for all of them
+            elif len(proxies) >= len(chosen) or repeat:
+                plan = [(id, proxies[i % len(proxies)]) for i, id in enumerate(chosen)]
+            else:
+                raise Problem(f"{len(proxies)} proxies for {len(chosen)} profiles. Paste more, or tick "
+                              "“Reuse the list from the top” to go round again.")
+            for id, proxy in plan:
+                self._put_proxy(id, proxy)
+                done += 1
+            msg = f"Gave {done} profile{'' if done == 1 else 's'} a proxy, in NO. order."
+        else:
+            raise Problem(f"Unknown proxy action: {action}")
+        if chosen and running & set(chosen):
+            msg += " Profiles that are open now use the change next time they open."
+        return msg
 
     def _do_check(self, id: str) -> str:
         return check_proxy(self._proxy_of(store.load_profile(id)), get_proxy_password(id))

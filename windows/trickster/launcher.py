@@ -65,6 +65,8 @@ def _options_for_profile(profile: dict[str, Any], firefox_binary: str | None = N
     platform_name = "windows" if os.name == "nt" else "macos"
     platform_config = profile.get("platform_fingerprints", {}).get(platform_name, {})
     settings = {**profile.get("settings", {}), **platform_config.get("settings", {})}
+    if profile.get("settings", {}).get("proxy_off"):
+        settings["proxy"] = None   # switched off in the proxy manager; the saved proxy is kept
     if proxy_override is not None:
         settings["proxy"] = proxy_override
     fingerprint = platform_config.get("fingerprint") or profile.get("fingerprint", {})
@@ -179,7 +181,7 @@ def _relay_for(profile: dict[str, Any]):
     settings = {**profile.get("settings", {}),
                 **profile.get("platform_fingerprints", {}).get(platform_name, {}).get("settings", {})}
     proxy = settings.get("proxy") or {}
-    if not proxy.get("password_ref"):
+    if not proxy.get("password_ref") or profile.get("settings", {}).get("proxy_off"):
         return None, None
     if not proxy_relay.can_relay(proxy):
         raise RuntimeError("This profile's SOCKS proxy needs a login, which Firefox can't do. Use the provider's HTTP port instead.")
