@@ -343,6 +343,19 @@ class Api:
             raise Problem("SOCKS proxies with a login don't work in Firefox. Use the provider's HTTP port.")
         return {"type": kind, "host": host, "port": int(port), "username": user, "password": pw}
 
+    def _expand_ports(self, line: str) -> list[dict[str, Any]]:
+        """A port range on one line - au.decodo.com:30001-30500:user:pass - becomes one
+        proxy per port (how providers like Decodo give out many sticky IPs)."""
+        m = re.search(r":(\d{2,5})-(\d{2,5})(?=[:,/]|$)", line.strip())
+        if not m:
+            return [self._parse_proxy(line)]
+        a, b = int(m.group(1)), int(m.group(2))
+        if not (1 <= a <= 65535 and 1 <= b <= 65535) or abs(b - a) > 20000:
+            raise Problem(f"Port range {a}-{b} doesn't look right.")
+        step = 1 if b >= a else -1
+        text = line.strip()
+        return [self._parse_proxy(text[:m.start()] + f":{port}" + text[m.end():]) for port in range(a, b + step, step)]
+
     def _put_proxy(self, id: str, proxy: dict[str, Any] | None) -> None:
         profile = store.load_profile(id)
         settings = profile.setdefault("settings", {})
@@ -395,7 +408,7 @@ class Api:
             lines = [l for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
             if not lines:
                 raise Problem("Paste at least one proxy, one per line.")
-            proxies = [self._parse_proxy(l) for l in lines]
+            proxies = [proxy for l in lines for proxy in self._expand_ports(l)]
             if len(proxies) == 1:
                 plan = [(id, proxies[0]) for id in chosen]             # the same proxy for all of them
             elif len(proxies) >= len(chosen) or repeat:

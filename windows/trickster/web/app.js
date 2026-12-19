@@ -385,7 +385,7 @@ function proxyManager(ids) {
   const which = ids.length ? `${ids.length} ticked profile${ids.length === 1 ? '' : 's'}` : '';
   const nums = field('Which profiles (NO.)', 'numbers', '', { placeholder: ids.length ? `Leave empty for the ${which}` : 'all  or  1-500  or  1,5,20-25' });
   const text = h('label', { class: 'field' }, h('span', {}, 'Proxies to give them (one per line, in NO. order; one line = the same proxy for all)'),
-    h('textarea', { name: 'text', rows: 6, placeholder: 'host:port:username:password\nhttp://username:password@host:port' }));
+    h('textarea', { name: 'text', rows: 6, placeholder: 'host:port:username:password\nhttp://username:password@host:port\nau.decodo.com:30001-30500:username:password  (a port range = one proxy per port)' }));
   const repeat = h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'repeat' }), ' Reuse the list from the top if there are more profiles than proxies');
   const m = modal({ title: 'Proxy manager', big: true,
     text: `${withProxy.length} of ${all.length} profiles have a proxy` + (off.length ? `, ${off.length} turned off.` : '.') + ' Turned-off proxies are kept, so you can turn them back on.',
