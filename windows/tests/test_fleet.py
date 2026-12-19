@@ -48,10 +48,10 @@ class FleetTests(unittest.TestCase):
             })
 
     def test_emulator_discovery_marks_running_avd(self):
-        listed = type("Completed", (), {"returncode": 0, "stdout": "Pixel_8_API_35\\n", "stderr": ""})()
-        connected = type("Completed", (), {"returncode": 0, "stdout": "List of devices attached\\nemulator-5554\\tdevice\\n", "stderr": ""})()
-        avd_name = type("Completed", (), {"returncode": 0, "stdout": "Pixel_8_API_35\\nOK\\n", "stderr": ""})()
-        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", "/sdk/adb")), \\
+        listed = type("Completed", (), {"returncode": 0, "stdout": "Pixel_8_API_35\n", "stderr": ""})()
+        connected = type("Completed", (), {"returncode": 0, "stdout": "List of devices attached\nemulator-5554\tdevice\n", "stderr": ""})()
+        avd_name = type("Completed", (), {"returncode": 0, "stdout": "Pixel_8_API_35\nOK\n", "stderr": ""})()
+        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", "/sdk/adb")), \
              patch("trickster.fleet.subprocess.run", side_effect=[listed, connected, avd_name]):
             rows, error = fleet.discover_emulators()
         self.assertIsNone(error)
@@ -59,24 +59,24 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(rows[0]["serial"], "emulator-5554")
 
     def test_start_emulator_refuses_duplicate_running_instance(self):
-        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \\
-             patch("trickster.fleet.discover_emulators", return_value=([{"name": "Pixel", "status": "running", "serial": "emulator-5554"}], None)), \\
+        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \
+             patch("trickster.fleet.discover_emulators", return_value=([{"name": "Pixel", "status": "running", "serial": "emulator-5554"}], None)), \
              patch("trickster.fleet.subprocess.Popen") as popen:
             with self.assertRaisesRegex(RuntimeError, "already running"):
                 fleet.start_emulator("Pixel")
             popen.assert_not_called()
 
     def test_delete_emulator_requires_stopped_known_avd(self):
-        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \\
-             patch("trickster.fleet.discover_emulators", return_value=([{"name": "Pixel", "status": "available"}], None)), \\
+        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \
+             patch("trickster.fleet.discover_emulators", return_value=([{"name": "Pixel", "status": "available"}], None)), \
              patch("trickster.fleet.subprocess.run") as run:
             run.return_value.returncode = 0
             fleet.delete_emulator("Pixel")
             self.assertEqual(run.call_args.args[0], ["/sdk/emulator", "-delete-avd", "Pixel"])
 
     def test_delete_emulator_refuses_running_avd(self):
-        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \\
-             patch("trickster.fleet.discover_emulators", return_value=([{"name": "Pixel", "status": "running"}], None)), \\
+        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \
+             patch("trickster.fleet.discover_emulators", return_value=([{"name": "Pixel", "status": "running"}], None)), \
              patch("trickster.fleet.subprocess.run") as run:
             with self.assertRaisesRegex(RuntimeError, "Stop the emulator"):
                 fleet.delete_emulator("Pixel")
