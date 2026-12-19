@@ -20,8 +20,9 @@ from .updater import UpdateError, available_update, download as download_update,
 from .version import BUILD_NUMBER, VERSION
 from .profiles import (
     create_profile, delete_profile, duplicate_profile, export_profile,
-    import_profile, list_profiles, load_profile, save_profile, cleanup_temporary_profiles,
+    import_profile, list_profiles, load_profile, save_profile, cleanup_temporary_profiles, profile_path,
 )
+from .session_migration import migrate_chromium_cookies
 
 
 class TricksterWindow:
@@ -453,6 +454,41 @@ class TricksterWindow:
             try:
                 profile = import_profile(path, preserve_id=preserve)
                 self.selected_id = profile["id"]; self.refresh()
+                # T2's browser data is separate from its JSON profile. Import it
+                # immediately when the user selects the old user-data directory.
+                if messagebox.askyesno(
+                    "Import Trickster 2 browser sessions?",
+                    "Do you also want to migrate cookies and existing website logins from the matching Trickster 2 browser-data folder?\n\n"
+                    "Close Trickster 2 first. The migration runs locally on this computer; cookies are not uploaded.",
+                    parent=self.root,
+                ):
+                    source = filedialog.askdirectory(
+                        parent=self.root,
+                        title="Select Trickster 2 profiles/user_data/<profile_id> folder",
+                    )
+                    if source:
+                        source_path = __import__("pathlib").Path(source)
+                        candidates = list(source_path.rglob("chrome.exe")) + list(source_path.rglob("chromium.exe"))
+                        executable = str(candidates[0]) if candidates else filedialog.askopenfilename(
+                            parent=self.root, title="Select the Trickster 2 Chromium executable",
+                            filetypes=[("Chromium executable", "chrome.exe"), ("Executable", "*.exe"), ("All files", "*.*")],
+                        )
+                        if executable:
+                            try:
+                                result = migrate_chromium_cookies(
+                                    source_path, profile_path(profile["id"]) / "firefox-data", executable
+                                )
+                                self.status.set(
+                                    f"Imported {result['cookies_imported']} of {result['cookies_read']} browser cookies. "
+                                    "Some sites may still request sign-in if they bind sessions to the original browser/device."
+                                )
+                                messagebox.showinfo("Session migration", self.status.get(), parent=self.root)
+                            except Exception as exc:
+                                messagebox.showerror(
+                                    "Session migration",
+                                    f"The profile settings were imported, but browser sessions could not be migrated:\\n{exc}",
+                                    parent=self.root,
+                                )
             except Exception as exc:
                 messagebox.showerror("Import", str(exc), parent=self.root)
 
