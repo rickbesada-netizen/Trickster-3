@@ -183,6 +183,22 @@ class Api:
     def _do_fingerprint_delete(self, name: str) -> list[dict[str, str]]:
         return fingerprints.delete_named_preset(name, self._platform)
 
+    def _do_fingerprint_randomize(self, ids: list[str]) -> str:
+        if not ids:
+            raise Problem("Select at least one profile, or choose All profiles.")
+        if len(ids) > 500:
+            raise Problem("Randomise no more than 500 profiles at once.")
+        running = set(self._running())
+        if running.intersection(ids):
+            raise Problem("Close the selected profiles before changing their fingerprint settings.")
+        applied = []
+        for profile_id in ids:
+            profile = store.load_profile(profile_id)
+            choice = fingerprints.apply_random_device_preset(profile, self._platform)
+            store.save_profile(profile)
+            applied.append(f"{profile.get('name', profile_id)}: {choice['preset_label']} / {choice['locale_label']}")
+        return f"Created independent random configurations for {len(ids)} profile(s). " + "; ".join(applied) + ". Close and reopen profiles to use the new settings."
+
     def _do_fingerprint_apply(self, ids: list[str], device_class: str, preset_label: str, locale_label: str) -> str:
         if not ids:
             raise Problem("Select at least one profile.")
