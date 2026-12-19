@@ -423,6 +423,9 @@
             "fingerprint": {
               "type": "object",
               "additionalProperties": true
+            },
+            "imported_from": {
+              "type": "string"
             }
           }
         },
@@ -437,6 +440,9 @@
             "fingerprint": {
               "type": "object",
               "additionalProperties": true
+            },
+            "imported_from": {
+              "type": "string"
             }
           }
         },
@@ -451,6 +457,9 @@
             "fingerprint": {
               "type": "object",
               "additionalProperties": true
+            },
+            "imported_from": {
+              "type": "string"
             }
           }
         },
@@ -465,10 +474,18 @@
             "fingerprint": {
               "type": "object",
               "additionalProperties": true
+            },
+            "imported_from": {
+              "type": "string"
             }
           }
         }
       }
+    },
+    "legacy_trickster2": {
+      "type": "object",
+      "description": "Lossless original Trickster 2 profile payload retained for migration and audit; Chromium-only fields are not executed by Gecko.",
+      "additionalProperties": true
     }
   }
 }
