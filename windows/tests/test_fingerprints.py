@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-from trickster.fingerprints import apply_device_preset, available_locales, available_presets, load_catalogue, save_named_preset, load_saved_presets, delete_named_preset
+from trickster.fingerprints import apply_random_device_preset, apply_device_preset, available_locales, available_presets, load_catalogue, save_named_preset, load_saved_presets, delete_named_preset
 from trickster.profiles import create_profile, duplicate_profile, save_profile
 
 
@@ -25,6 +25,14 @@ class FingerprintCatalogueTests(unittest.TestCase):
         self.assertEqual(len(available_presets("android", "tablet")), 5)
         self.assertGreaterEqual(len(available_locales()), 30)
         self.assertEqual(set(load_catalogue()["templates"]), {"windows_desktop_nvidia", "windows_laptop_intel", "macos_desktop"})
+
+    def test_random_configuration_selects_a_valid_device_and_locale(self):
+        profile = create_profile("Random test", "random_test")
+        choice = apply_random_device_preset(profile, "windows")
+        self.assertIn(choice["device_class"], ("desktop", "laptop"))
+        self.assertTrue(any(x["label"] == choice["preset_label"] for x in available_presets("windows", choice["device_class"])))
+        self.assertTrue(any(x["label"] == choice["locale_label"] for x in available_locales()))
+        self.assertEqual(profile["platform_fingerprints"]["windows"]["settings"]["device_model"], choice["preset_label"])
 
     def test_android_preset_creates_distinct_profile_fingerprint(self):
         profile = create_profile("Android test", "android_test")
