@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from . import appearance, guard, profiles as store, taskbar
+from . import android_emulator, appearance, guard, profiles as store, taskbar
 from .api_server import start_api_server
 from .backups import create_backup, restore_backup
 from .cloud_sync import CloudSync
@@ -547,6 +547,40 @@ class Api:
         return {"on": self._server is not None, "address": "http://127.0.0.1:8765", "token": self._token if self._server else ""}
 
     # ---- device fleet, Android emulators and website research scheduler ----
+    # ---- Android Emulator (Google's official emulator; same as Trickster 2) ----
+    @staticmethod
+    def _android(result: dict[str, Any]) -> str:
+        if not result.get("ok"):
+            raise Problem(result.get("message") or "That didn't work.")
+        return result.get("message") or "Done."
+
+    def _do_android_status(self) -> dict[str, Any]:
+        state = android_emulator.status()
+        state["job"] = android_emulator.job_status()
+        return state
+
+    def _do_android_create(self, name: str = "") -> str:
+        return self._android(android_emulator.create_phone(name or None))
+
+    def _do_android_start(self, name: str) -> str:
+        return self._android(android_emulator.start(name))
+
+    def _do_android_stop(self, name: str) -> str:
+        return self._android(android_emulator.stop(name))
+
+    def _do_android_copy(self, name: str) -> str:
+        return self._android(android_emulator.copy_phone(name))
+
+    def _do_android_delete(self, name: str) -> str:
+        return self._android(android_emulator.delete_phone(name))
+
+    def _do_android_template(self, name: str = "") -> str:
+        return self._android(android_emulator.set_template(name or ""))
+
+    def _do_android_studio(self) -> None:
+        import webbrowser
+        webbrowser.open(android_emulator.ANDROID_STUDIO_URL)
+
     def _do_fleet_state(self) -> dict[str, Any]:
         emulators, error = discover_emulators()
         return {"devices": list_devices(), "emulators": emulators, "emulator_error": error, "scrape_jobs": list_jobs()}

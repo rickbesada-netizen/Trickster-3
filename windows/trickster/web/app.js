@@ -112,7 +112,7 @@ function side() {
   $('side').replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
     h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
-    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet & Scheduler', false, fleetHub),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Android Emulator', false, androidHub), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet & Scheduler', false, fleetHub),
     h('div', { class: 'label' }, 'Groups'),
     item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
     ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
@@ -123,6 +123,47 @@ function side() {
       : h('button', { class: 'btn primary small', onclick: signIn }, 'Sign in')),
     h('div', { class: 'shield' }, '🛡 StrictBlocker filter: always on'));
   $('side').scrollTop = top;
+}
+// ---- Android Emulator: Google's official emulator, as in Trickster 2 ----
+function androidHub() {
+  const list = h('div', { class: 'fleet-rows' }), say = h('p', { class: 'note' }, 'Loading…'), warn = h('p', { class: 'note bad', hidden: true });
+  const name = h('input', { type: 'text', maxlength: 40, placeholder: 'Phone name (optional)', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); make.click(); } } });
+  const make = h('button', { type: 'button', class: 'btn primary', onclick: () => act(() => call('android_create', { name: name.value }), () => { name.value = ''; }) }, '+ New phone');
+  const studio = h('button', { type: 'button', class: 'btn', hidden: true, onclick: () => call('android_studio') }, 'Get Android Studio');
+  const m = modal({ title: 'Android Emulator', big: true,
+    text: "Google's official Android Emulator. Make as many phones as you like; each has its own apps and sign-ins. They aren't linked to any profile.",
+    body: h('div', {}, warn, h('div', { class: 'android-new' }, name, make), say, list),
+    acts: [{ label: 'Refresh', run: () => { draw(); return false; } }, { label: 'Close', main: true, run: () => {} }] });
+  m.box.querySelector('.acts')?.prepend(studio);
+  let timer = null;
+  async function act(work, after) {
+    try { const r = await work(); if (r) say.textContent = r; if (after) after(); } catch (e) { say.textContent = e.message; }
+    draw();
+  }
+  async function draw() {
+    if (!m.box.isConnected) { clearTimeout(timer); return; }
+    let s;
+    try { s = await call('android_status'); } catch (e) { say.textContent = e.message; return; }
+    const job = s.job || {};
+    say.textContent = job.running || job.message ? job.message : (s.message || '');
+    warn.hidden = !s.accel_warning; warn.textContent = s.accel_warning || '';
+    studio.hidden = !!s.installed;
+    make.disabled = !!job.running || !s.installed;
+    make.textContent = s.template ? `+ New phone (copy of ${s.template})` : '+ New phone';
+    list.replaceChildren(...(s.phones || []).map(ph => h('div', { class: 'fleet-row' },
+      h('b', {}, '📱 ' + ph.name), ph.template ? h('span', { class: 'badge' }, 'Template') : '',
+      h('span', {}, ph.running ? 'On' : 'Off'),
+      ph.running
+        ? h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('android_stop', { name: ph.name })) }, 'Turn off')
+        : [h('button', { type: 'button', class: 'btn primary small', onclick: () => act(() => call('android_start', { name: ph.name })) }, 'Start'),
+           h('button', { type: 'button', class: 'btn small', title: 'A new phone with the same apps', onclick: () => act(() => call('android_copy', { name: ph.name })) }, 'Copy'),
+           h('button', { type: 'button', class: 'btn small', title: ph.template ? 'Stop making new phones from this one' : 'New phones will be copies of this one, with its apps',
+             onclick: () => act(() => call('android_template', { name: ph.template ? '' : ph.name })) }, ph.template ? 'Not template' : 'Make template'),
+           h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Delete phone?', `Delete ${ph.name}? Its apps, sign-ins and files are removed for good.`, 'Delete', () => act(() => call('android_delete', { name: ph.name })), true) }, 'Delete')])));
+    clearTimeout(timer);
+    timer = setTimeout(draw, job.running ? 1500 : 5000);
+  }
+  draw();
 }
 // ---- device fleet, Android virtual devices and scheduled website research ----
 async function fleetHub() {
@@ -143,7 +184,7 @@ async function fleetHub() {
       h('button', { class: 'btn small', onclick: async () => { const r = await call('scrape_result', { id: j.id }); if (!r || !r.url) { m.say('No successful scrape result yet.'); return; } showScrapeResult(r); } }, 'Results'),
       h('button', { class: 'btn small', onclick: () => confirmBox('Delete schedule?', 'Delete ' + j.name + '? Existing result files are kept.', 'Delete', () => action('Deleting schedule…', () => call('scrape_delete', { id: j.id })), true) }, 'Delete'))));
     body.replaceChildren(section('Devices', 'This computer is shown as online. Other entries are inventory records until secure device pairing is implemented.'), devices,
-      section('Android emulators', 'Create, start, stop and delete Android SDK virtual devices installed on this computer.'),
+      section('Android emulators', 'For new phones, copies with apps, templates and more, use Android Emulator in the side menu.'),
       s.emulator_error ? h('p', { class: 'note bad' }, s.emulator_error) : avds,
       h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: createAvd }, 'Create emulator'), h('button', { class: 'btn', onclick: draw }, 'Refresh')),
       section('Website scraper scheduler', 'Runs while Trickster is open. It respects robots.txt and public-site restrictions; it does not log in or bypass access controls.'), jobs,
