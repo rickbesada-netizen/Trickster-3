@@ -112,7 +112,7 @@ function side() {
   $('side').replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
     h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
-    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet & Scheduler', false, fleetHub),
     h('div', { class: 'label' }, 'Groups'),
     item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
     ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
@@ -123,6 +123,52 @@ function side() {
       : h('button', { class: 'btn primary small', onclick: signIn }, 'Sign in')),
     h('div', { class: 'shield' }, '🛡 StrictBlocker filter: always on'));
   $('side').scrollTop = top;
+}
+// ---- device fleet, Android virtual devices and scheduled website research ----
+async function fleetHub() {
+  const body = h('div');
+  const m = modal({ title: 'Fleet & Scheduler', big: true, body, text: 'Manage Android SDK emulators on this computer and schedule permitted public-website research.' });
+  const section = (name, hint) => h('div', {}, h('h3', {}, name), hint && h('p', {}, hint));
+  const action = async (label, work) => { try { status(label, 'busy'); await work(); await draw(); status('Fleet updated.', 'ok'); } catch (e) { m.say(e.message); status(e.message, 'bad'); } };
+  async function draw() {
+    let s; try { s = await call('fleet_state'); } catch (e) { m.say(e.message); return; }
+    const devices = h('div', { class: 'fleet-rows' }, (s.devices || []).map(d => h('div', { class: 'fleet-row' }, h('b', {}, d.display_name || d.device_id), h('span', {}, (d.platform || '') + ' · ' + (d.device_class || '') + ' · ' + (d.status || 'unknown')))));
+    const avds = h('div', { class: 'fleet-rows' }, (s.emulators || []).map(a => h('div', { class: 'fleet-row' }, h('b', {}, a.name), h('span', {}, a.status),
+      a.status === 'running' ? h('button', { class: 'btn small', onclick: () => action('Stopping emulator…', () => call('emulator_stop', { name: a.name })) }, 'Stop') : h('button', { class: 'btn primary small', onclick: () => action('Starting emulator…', () => call('emulator_start', { name: a.name })) }, 'Start'),
+      h('button', { class: 'btn small', onclick: () => confirmBox('Delete emulator?', 'Delete ' + a.name + ' and its local virtual-device configuration?', 'Delete', () => action('Deleting emulator…', () => call('emulator_delete', { name: a.name })), true) }, 'Delete'))));
+    const jobs = h('div', { class: 'fleet-rows' }, (s.scrape_jobs || []).map(j => h('div', { class: 'fleet-row' },
+      h('div', {}, h('b', {}, j.name), h('div', { class: 'tiny' }, j.url), h('span', {}, j.interval_minutes + ' min · ' + (j.last_status || 'queued') + (j.enabled ? '' : ' · paused'))),
+      h('button', { class: 'btn small', onclick: () => action('Running scrape…', () => call('scrape_run', { id: j.id })) }, 'Run'),
+      h('button', { class: 'btn small', onclick: () => action('Updating schedule…', () => call('scrape_toggle', { id: j.id, enabled: !j.enabled })) }, j.enabled ? 'Pause' : 'Resume'),
+      h('button', { class: 'btn small', onclick: async () => { const r = await call('scrape_result', { id: j.id }); if (!r || !r.url) { m.say('No successful scrape result yet.'); return; } showScrapeResult(r); } }, 'Results'),
+      h('button', { class: 'btn small', onclick: () => confirmBox('Delete schedule?', 'Delete ' + j.name + '? Existing result files are kept.', 'Delete', () => action('Deleting schedule…', () => call('scrape_delete', { id: j.id })), true) }, 'Delete'))));
+    body.replaceChildren(section('Devices', 'This computer is shown as online. Other entries are inventory records until secure device pairing is implemented.'), devices,
+      section('Android emulators', 'Create, start, stop and delete Android SDK virtual devices installed on this computer.'),
+      s.emulator_error ? h('p', { class: 'note bad' }, s.emulator_error) : avds,
+      h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: createAvd }, 'Create emulator'), h('button', { class: 'btn', onclick: draw }, 'Refresh')),
+      section('Website scraper scheduler', 'Runs while Trickster is open. It respects robots.txt and public-site restrictions; it does not log in or bypass access controls.'), jobs,
+      h('div', { class: 'acts' }, h('button', { class: 'btn primary', onclick: addScrape }, 'Add website schedule')));
+  }
+  function showScrapeResult(r) {
+    const text = 'Title: ' + (r.title || '') + '\nURL: ' + r.url + '\nFetched: ' + r.fetched_at + '\nKeyword matches: ' + (r.keyword_matches || []).join(', ') + '\n\n' + (r.text || '') + '\n\nLINKS\n' + (r.links || []).join('\n');
+    modal({ title: 'Website scrape result', big: true, body: h('pre', { style: 'white-space:pre-wrap;max-height:55vh;overflow:auto;font-size:11px' }, text), acts: [{ label: 'Close', main: true, run: () => {} }] });
+  }
+  function addScrape() {
+    modal({ title: 'Schedule a website scrape', text: 'Use a public URL you are authorised to access. Minimum interval: 15 minutes.', body: h('div', {},
+      field('Job name', 'name', ''), field('Website URL', 'url', '', { placeholder: 'https://example.com/' }),
+      field('Interval in minutes (15–10080)', 'interval', '60', { type: 'number', min: '15', max: '10080' }), field('Keywords to flag (comma-separated, optional)', 'keywords', '')),
+      acts: [{ label: 'Cancel' }, { label: 'Add schedule', main: true, run: async x => {
+        await call('scrape_add', { name: x.get('name'), url: x.get('url'), interval_minutes: Number(x.get('interval')), keywords: x.get('keywords') }); await draw(); status('Website scrape scheduled.', 'ok');
+      } }] });
+  }
+  function createAvd() {
+    modal({ title: 'Create Android emulator', text: 'The Android SDK system image must already be installed in Android Studio > SDK Manager.', body: h('div', {},
+      field('Emulator name', 'name', 'Trickster_Pixel_API_35'), field('Installed system image package', 'image', 'system-images;android-35;google_apis;x86_64'), field('Android Studio device ID', 'device', 'pixel_8')),
+      acts: [{ label: 'Cancel' }, { label: 'Create', main: true, run: async x => {
+        await call('emulator_create', { name: x.get('name'), system_image: x.get('image'), device: x.get('device') }); await draw(); status('Android emulator created.', 'ok');
+      } }] });
+  }
+  await draw();
 }
 function clientPicker() {
   const counts = {}; data.profiles.forEach(p => { if (p.client) counts[p.client] = (counts[p.client] || 0) + 1; });
