@@ -148,7 +148,7 @@ def start_emulator(name: str) -> subprocess.Popen:
 
 
 def delete_emulator(name: str) -> None:
-    if not name or len(name) > 128 or any(c in name for c in "\\r\\n\\0"):
+    if not name or len(name) > 128 or any(c in name for c in "\r\n\0"):
         raise ValueError("Invalid emulator name.")
     emulator, _ = _android_sdk_tools()
     if not emulator:
