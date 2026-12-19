@@ -83,7 +83,11 @@ def remove_device(device_id: str) -> list[dict]:
 
 
 def _android_sdk_tools() -> tuple[str | None, str | None]:
-    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    # Same places the Android Emulator screen looks, including Android Studio's
+    # default (%LOCALAPPDATA%\\Android\\Sdk) when ANDROID_HOME isn't set.
+    from .android_emulator import sdk_root
+    found = sdk_root()
+    sdk = str(found) if found else None
     candidates = [Path(sdk) / "emulator" / ("emulator.exe" if os.name == "nt" else "emulator")] if sdk else []
     emulator = next((str(p) for p in candidates if p.is_file()), None) or shutil.which("emulator")
     adb_candidates = [Path(sdk) / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")] if sdk else []
