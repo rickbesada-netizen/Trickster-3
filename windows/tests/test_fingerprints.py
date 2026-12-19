@@ -39,6 +39,24 @@ class FingerprintCatalogueTests(unittest.TestCase):
         self.assertTrue(any(x["label"] == choice["locale_label"] for x in available_locales()))
         self.assertEqual(profile["platform_fingerprints"][platform]["settings"]["device_model"], choice["preset_label"])
 
+    def test_random_android_configuration_chooses_phone_or_tablet(self):
+        profile = create_profile("Random Android test", "random_android_test")
+        choice = apply_random_device_preset(profile, "android")
+        self.assertIn(choice["device_class"], ("phone", "tablet"))
+        self.assertTrue(any(
+            item["label"] == choice["preset_label"]
+            for item in available_presets("android", choice["device_class"])
+        ))
+        self.assertTrue(any(item["label"] == choice["locale_label"] for item in available_locales()))
+        android = profile["platform_fingerprints"]["android"]
+        self.assertEqual(android["settings"]["device_platform"], "android")
+        self.assertEqual(android["settings"]["screen"]["touch"], True)
+        self.assertEqual(android["settings"]["screen"]["mobile"], choice["device_class"] == "phone")
+
+    def test_ios_catalogue_is_reference_only_for_gecko(self):
+        self.assertEqual(available_presets("ios", "phone"), [])
+        self.assertEqual(available_presets("ios", "tablet"), [])
+
     def test_android_preset_creates_distinct_profile_fingerprint(self):
         profile = create_profile("Android test", "android_test")
         apply_device_preset(profile, "android", "phone", "Samsung Galaxy S24 Ultra", "Melbourne, AU")
