@@ -85,6 +85,20 @@ def delete_named_preset(name: str, platform: str) -> list[dict[str, str]]:
     return items
 
 
+def apply_random_device_preset(profile: dict[str, Any], platform: str) -> dict[str, str]:
+    """Choose and apply an independently random supported device and locale."""
+    classes = ("phone", "tablet") if platform == "android" else ("desktop", "laptop")
+    device_class = secrets.choice(classes)
+    presets = available_presets(platform, device_class)
+    locales = available_locales()
+    if not presets or not locales:
+        raise ValueError(f"No random fingerprint choices are available for {platform}.")
+    preset = secrets.choice(presets)
+    locale = secrets.choice(locales)
+    apply_device_preset(profile, platform, device_class, preset["label"], locale["label"])
+    return {"device_class": device_class, "preset_label": preset["label"], "locale_label": locale["label"]}
+
+
 def apply_device_preset(
     profile: dict[str, Any],
     platform: str,
