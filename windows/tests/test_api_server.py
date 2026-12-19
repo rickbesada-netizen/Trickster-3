@@ -80,6 +80,37 @@ class LocalApiTests(unittest.TestCase):
         self.assertEqual(result["pid"], 1234)
         start.assert_called_once_with("Pixel_API")
 
+    def test_register_fleet_device(self):
+        status, rows = self.request("/fleet/devices", "POST", {
+            "device_id": "android-phone-1",
+            "display_name": "Samsung test phone",
+            "platform": "android",
+            "device_class": "phone",
+        }, self.token)
+        self.assertEqual(status, 201)
+        self.assertIn("android-phone-1", [row["device_id"] for row in rows])
+
+    def test_remove_fleet_device(self):
+        self.request("/fleet/devices", "POST", {
+            "device_id": "android-phone-2",
+            "display_name": "Android phone",
+            "platform": "android",
+            "device_class": "phone",
+        }, self.token)
+        status, rows = self.request("/fleet/devices/android-phone-2", "DELETE", token=self.token)
+        self.assertEqual(status, 200)
+        self.assertNotIn("android-phone-2", [row["device_id"] for row in rows])
+
+    def test_reject_invalid_fleet_device(self):
+        status, result = self.request("/fleet/devices", "POST", {
+            "device_id": "bad-device",
+            "display_name": "Unsupported",
+            "platform": "ios",
+            "device_class": "phone",
+        }, self.token)
+        self.assertEqual(status, 400)
+        self.assertIn("Unsupported device platform", result["error"])
+
     def test_create_and_list_profile(self):
         status, created = self.request("/profiles", "POST", {"name": "API profile"}, self.token)
         self.assertEqual(status, 201)
