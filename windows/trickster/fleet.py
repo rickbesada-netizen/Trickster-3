@@ -101,20 +101,31 @@ def discover_emulators() -> tuple[list[dict], str | None]:
         return [], str(exc)
     if result.returncode:
         return [], (result.stderr or "Unable to list Android virtual devices.").strip()
-    running: set[str] = set()
+    running: dict[str, str] = {}
     if adb:
         try:
             devices = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=10, check=False)
             if devices.returncode == 0:
-                running = {line.split("\t", 1)[0].removeprefix("emulator-")
-                           for line in devices.stdout.splitlines() if line.startswith("emulator-") and "\tdevice" in line}
+                serials = [line.split("\t", 1)[0] for line in devices.stdout.splitlines()
+                           if line.startswith("emulator-") and "\tdevice" in line]
+                for serial in serials:
+                    try:
+                        avd = subprocess.run([adb, "-s", serial, "emu", "avd", "name"],
+                                             capture_output=True, text=True, timeout=5, check=False)
+                        lines = avd.stdout.splitlines()
+                        name = lines[0].strip() if avd.returncode == 0 and lines else ""
+                        if name and name != "OK":
+                            running[name] = serial
+                    except (OSError, subprocess.TimeoutExpired):
+                        continue
         except (OSError, subprocess.TimeoutExpired):
             pass
     rows = []
     for name in result.stdout.splitlines():
         name = name.strip()
         if name:
-            rows.append({"name": name, "status": "available"})
+            rows.append({"name": name, "status": "running" if name in running else "available",
+                         "serial": running.get(name)})
     return rows, None
 
 
@@ -127,8 +138,11 @@ def start_emulator(name: str) -> subprocess.Popen:
     available, error = discover_emulators()
     if error:
         raise RuntimeError(error)
-    if name not in {row["name"] for row in available}:
+    match = next((row for row in available if row["name"] == name), None)
+    if match is None:
         raise ValueError("That emulator is not in the installed Android Virtual Device list.")
+    if match["status"] == "running":
+        raise RuntimeError(f"{name} is already running ({match.get('serial') or 'connected'}).")
     return subprocess.Popen([emulator, "-avd", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
