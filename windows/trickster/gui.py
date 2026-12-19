@@ -13,7 +13,7 @@ from .api_server import start_api_server
 from .cloud_sync import CloudSync
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
-from .fingerprints import apply_device_preset, available_locales, available_presets
+from .fingerprints import apply_device_preset, apply_random_device_preset, available_locales, available_presets
 from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
 from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, start_scheduler, stop_scheduler, update_job
 from .diagnostics import collect_diagnostics
@@ -105,6 +105,7 @@ class TricksterWindow:
         ttk.Button(actions, text="Open in Firefox", style="Primary.TButton", command=self.launch).pack(side="left")
         for label, command in (("Proxy", self.proxy), ("Fingerprint", self.fingerprint), ("Rename", self.rename), ("Group", self.group), ("Duplicate", self.duplicate)):
             ttk.Button(actions, text=label, command=command).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="Randomise all profiles", command=self.randomise_all_fingerprints).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="More", command=self._more).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="Delete", style="Danger.TButton", command=self.delete).pack(side="right")
         ttk.Label(main, textvariable=self.status, style="Muted.TLabel").grid(row=4, column=0, sticky="w")
@@ -352,9 +353,47 @@ class TricksterWindow:
         except Exception as exc:
             messagebox.showerror("Private browsing", str(exc), parent=self.root)
 
+    def randomise_all_fingerprints(self) -> None:
+        target = simpledialog.askstring(
+            "Randomise all profiles",
+            "Enter target platform: android or " + self.platform + ". Each profile gets an independent random device and locale.",
+            initialvalue="android",
+            parent=self.root,
+        )
+        if target is None:
+            return
+        target = target.strip().lower()
+        if target not in (self.platform, "android"):
+            messagebox.showerror("Randomise all profiles", "Choose the native desktop platform or Android.", parent=self.root)
+            return
+        profiles = list_profiles()
+        if not profiles:
+            messagebox.showinfo("Randomise all profiles", "There are no profiles to update.", parent=self.root)
+            return
+        if not messagebox.askyesno("Confirm", "Randomise " + str(len(profiles)) + " profiles independently for " + target.title() + "? Other platform fingerprints will be preserved.", parent=self.root):
+            return
+        succeeded = 0
+        failures = []
+        for item in profiles:
+            try:
+                profile = load_profile(item["id"])
+                apply_random_device_preset(profile, target)
+                save_profile(profile)
+                succeeded += 1
+            except Exception as exc:
+                failures.append(str(item.get("name", item["id"])) + ": " + str(exc))
+        self.refresh()
+        summary = "Randomised " + str(succeeded) + " of " + str(len(profiles)) + " profiles for " + target.title() + "."
+        self.status.set(summary)
+        if failures:
+            messagebox.showwarning("Randomise all profiles", summary + "\n\n" + "\n".join(failures[:8]), parent=self.root)
+        else:
+            messagebox.showinfo("Randomise all profiles", summary, parent=self.root)
+
     def fingerprint(self) -> None:
         profile = self._profile()
         if not profile: return
+        target_platform = tk.StringVar(value=self.platform)
         device_class = tk.StringVar(value="desktop")
         preset = tk.StringVar()
         locale = tk.StringVar(value="Melbourne, AU")
@@ -362,44 +401,90 @@ class TricksterWindow:
         webrtc = tk.StringVar(value=current_fp.get("webrtc_policy", "default"))
         resist = tk.BooleanVar(value=bool(current_fp.get("resist_fingerprinting", False)))
         dialog = tk.Toplevel(self.root)
-        dialog.title(f"Fingerprint · {profile['name']}")
+        dialog.title("Fingerprint · " + profile["name"])
         dialog.transient(self.root); dialog.grab_set()
         frame = ttk.Frame(dialog, padding=18); frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Device category").grid(row=0, column=0, sticky="w", pady=5)
-        classes = ttk.Combobox(frame, textvariable=device_class, values=("desktop", "laptop"), state="readonly", width=28)
-        classes.grid(row=0, column=1, sticky="ew", pady=5)
-        ttk.Label(frame, text="GPU / device preset").grid(row=1, column=0, sticky="w", pady=5)
+
+        ttk.Label(frame, text="Target platform").grid(row=0, column=0, sticky="w", pady=5)
+        platform_box = ttk.Combobox(frame, textvariable=target_platform, values=(self.platform, "android", "ios"), state="readonly", width=28)
+        platform_box.grid(row=0, column=1, sticky="ew", pady=5)
+        ttk.Label(frame, text="Device category").grid(row=1, column=0, sticky="w", pady=5)
+        classes = ttk.Combobox(frame, textvariable=device_class, state="readonly", width=28)
+        classes.grid(row=1, column=1, sticky="ew", pady=5)
+        ttk.Label(frame, text="GPU / device preset").grid(row=2, column=0, sticky="w", pady=5)
         presets = ttk.Combobox(frame, textvariable=preset, state="readonly", width=48)
-        presets.grid(row=1, column=1, sticky="ew", pady=5)
-        ttk.Label(frame, text="Locale / timezone / location").grid(row=2, column=0, sticky="w", pady=5)
+        presets.grid(row=2, column=1, sticky="ew", pady=5)
+        ttk.Label(frame, text="Locale / timezone / location").grid(row=3, column=0, sticky="w", pady=5)
         locales = [x["label"] for x in available_locales()]
         locale_box = ttk.Combobox(frame, textvariable=locale, values=locales, state="readonly", width=48)
-        locale_box.grid(row=2, column=1, sticky="ew", pady=5)
+        locale_box.grid(row=3, column=1, sticky="ew", pady=5)
+        note = tk.StringVar()
+        ttk.Label(frame, textvariable=note, style="Muted.TLabel", wraplength=500).grid(row=4, column=0, columnspan=2, sticky="w", pady=8)
 
         def load_presets(*_):
-            options = available_presets(self.platform, device_class.get())
+            target = target_platform.get()
+            if target == "ios":
+                classes.configure(values=("phone", "tablet"))
+                device_class.set("phone")
+                presets.configure(values=())
+                preset.set("")
+                note.set("iPhone/iPad entries are reference-only. Genuine iOS fingerprints require Apple's WebKit engine; this Gecko build cannot apply them.")
+                return
+            choices = ("phone", "tablet") if target == "android" else ("desktop", "laptop")
+            classes.configure(values=choices)
+            if device_class.get() not in choices:
+                device_class.set(choices[0])
+            options = available_presets(target, device_class.get())
             labels = [x["label"] for x in options]
             presets.configure(values=labels)
-            if labels: preset.set(labels[0])
+            if preset.get() not in labels:
+                preset.set(labels[0] if labels else "")
+            note.set("Android model, viewport, touch and hardware metadata are saved as an Android profile. The desktop Firefox runtime is not a native Android browser." if target == "android" else "Desktop presets are limited to the native platform running this Gecko build.")
+
+        def randomise():
+            target = target_platform.get()
+            if target == "ios":
+                messagebox.showinfo("iOS reference catalogue", "iOS presets are reference-only in this Gecko build.", parent=dialog)
+                return
+            try:
+                choice = apply_random_device_preset(profile, target)
+                device_class.set(choice["device_class"])
+                load_presets()
+                preset.set(choice["preset_label"])
+                locale.set(choice["locale_label"])
+                save_profile(profile)
+                self.refresh()
+                self.status.set("Randomised " + target.title() + " fingerprint saved for " + profile["name"] + ".")
+            except Exception as exc:
+                messagebox.showerror("Randomise fingerprint", str(exc), parent=dialog)
+
+        platform_box.bind("<<ComboboxSelected>>", load_presets)
         classes.bind("<<ComboboxSelected>>", load_presets)
         load_presets()
-        ttk.Label(frame, text="WebRTC privacy policy").grid(row=3, column=0, sticky="w", pady=5)
-        ttk.Combobox(frame, textvariable=webrtc, values=("default", "disable_non_proxied_udp", "disable"), state="readonly", width=48).grid(row=3, column=1, sticky="ew", pady=5)
-        ttk.Checkbutton(frame, text="Enable Gecko built-in fingerprint resistance (standardizes some values)", variable=resist).grid(row=4, column=0, columnspan=2, sticky="w", pady=6)
-        ttk.Label(frame, text="This reduces fingerprinting entropy; it does not imitate the selected device. Canvas/audio seeds and fonts are not custom-overridden.", wraplength=430).grid(row=5, column=0, columnspan=2, sticky="w", pady=10)
+        ttk.Label(frame, text="WebRTC privacy policy").grid(row=5, column=0, sticky="w", pady=5)
+        ttk.Combobox(frame, textvariable=webrtc, values=("default", "disable_non_proxied_udp", "disable"), state="readonly", width=48).grid(row=5, column=1, sticky="ew", pady=5)
+        ttk.Checkbutton(frame, text="Enable Gecko built-in fingerprint resistance (standardizes some values)", variable=resist).grid(row=6, column=0, columnspan=2, sticky="w", pady=6)
+        ttk.Label(frame, text="Canvas/audio seeds and fonts remain native unless the capability report confirms an engine-level override.", wraplength=500).grid(row=7, column=0, columnspan=2, sticky="w", pady=8)
 
         def apply():
             try:
-                apply_device_preset(profile, self.platform, device_class.get(), preset.get(), locale.get())
-                platform_fp = profile.setdefault("platform_fingerprints", {}).setdefault(self.platform, {}).setdefault("fingerprint", {})
+                target = target_platform.get()
+                if target == "ios":
+                    raise ValueError("iOS is reference-only. A genuine iPhone/iPad fingerprint requires an iOS/WebKit build.")
+                apply_device_preset(profile, target, device_class.get(), preset.get(), locale.get())
+                platform_fp = profile.setdefault("platform_fingerprints", {}).setdefault(target, {}).setdefault("fingerprint", {})
                 platform_fp["webrtc_policy"] = webrtc.get()
                 platform_fp["resist_fingerprinting"] = bool(resist.get())
                 save_profile(profile)
                 dialog.destroy(); self.refresh()
-                self.status.set("Fingerprint saved. Check the capability report for properties Gecko cannot override.")
+                self.status.set(target.title() + " fingerprint saved. Check the capability report for unsupported overrides.")
             except Exception as exc:
                 messagebox.showerror("Fingerprint", str(exc), parent=dialog)
-        ttk.Button(frame, text="Apply to this profile", command=apply).grid(row=6, column=1, sticky="e", pady=(8, 0))
+
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        ttk.Button(buttons, text="Randomise this profile", command=randomise).pack(side="left")
+        ttk.Button(buttons, text="Apply to this profile", style="Primary.TButton", command=apply).pack(side="right")
         frame.columnconfigure(1, weight=1)
 
     def proxy(self) -> None:
