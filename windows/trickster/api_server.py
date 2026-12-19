@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlparse
 import keyring
 
 from .launcher import open_firefox
-from .fleet import discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
+from .fleet import delete_emulator, discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
 from .profiles import create_profile, delete_profile, duplicate_profile, list_profiles, load_profile
 
 SERVICE = "Trickster3.Automation"
@@ -148,6 +148,10 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                     serial = str(data.get("serial", ""))
                     stop_emulator(serial)
                     self.send_json(200, {"stopped": serial}); return
+                if path == "fleet/android/emulators/delete":
+                    name = str(data.get("name", ""))
+                    delete_emulator(name)
+                    self.send_json(200, {"deleted": name}); return
                 if path == "profiles":
                     p = create_profile(str(data.get("name", "")))
                     self.send_json(201, {"id": p["id"], "name": p["name"]}); return
