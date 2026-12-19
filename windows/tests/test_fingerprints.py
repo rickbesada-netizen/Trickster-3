@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-from trickster.fingerprints import apply_device_preset, available_locales, available_presets, load_catalogue
+from trickster.fingerprints import apply_device_preset, available_locales, available_presets, load_catalogue, save_named_preset, load_saved_presets, delete_named_preset
 from trickster.profiles import create_profile, duplicate_profile, save_profile
 
 
@@ -64,6 +64,27 @@ class FingerprintCatalogueTests(unittest.TestCase):
         duplicate_seed = duplicate["platform_fingerprints"]["android"]["fingerprint"]["canvas_seed"]
         self.assertEqual(duplicate["platform_fingerprints"]["android"]["settings"]["device_model"], "Samsung Galaxy S24 Ultra")
         self.assertNotEqual(source_seed, duplicate_seed)
+
+    def test_named_presets_can_be_saved_loaded_and_deleted(self):
+        saved = save_named_preset(
+            "My Windows laptop", "windows", "laptop",
+            "Intel UHD Graphics 620", "Melbourne, AU",
+        )
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(load_saved_presets()[0]["name"], "My Windows laptop")
+        replaced = save_named_preset(
+            "My Windows laptop", "windows", "desktop",
+            "NVIDIA GeForce RTX 3070", "Sydney, AU",
+        )
+        self.assertEqual(len(replaced), 1)
+        self.assertEqual(replaced[0]["device_class"], "desktop")
+        self.assertEqual(replaced[0]["locale_label"], "Sydney, AU")
+        self.assertEqual(delete_named_preset("My Windows laptop", "windows"), [])
+        self.assertEqual(load_saved_presets(), [])
+
+    def test_named_preset_rejects_unknown_catalogue_values(self):
+        with self.assertRaises(ValueError):
+            save_named_preset("Unknown", "windows", "desktop", "Unknown GPU", "Melbourne, AU")
 
     def test_ios_is_rejected_for_gecko(self):
         profile = create_profile("iOS test", "ios_test")

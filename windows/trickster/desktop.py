@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from . import android_emulator, appearance, guard, profiles as store, taskbar
+from . import android_emulator, appearance, guard, profiles as store, taskbar, fingerprints
 from .api_server import start_api_server
 from .backups import create_backup, restore_backup
 from .cloud_sync import CloudSync
@@ -162,8 +162,47 @@ class Api:
         return {"open": self._running(), "events": events, "progress": self._progress}
 
     # ---- profiles ----
-    def _do_create(self, name: str) -> str:
-        return store.create_profile(name)["id"]
+    def _do_fingerprint_catalogue(self) -> dict[str, Any]:
+        """Return only presets supported by this desktop Gecko build."""
+        platform_name = self._platform
+        catalogue = fingerprints.load_catalogue()
+        classes = ("phone", "tablet") if platform_name == "android" else ("desktop", "laptop")
+        return {
+            "platform": platform_name,
+            "classes": list(classes),
+            "presets": {kind: fingerprints.available_presets(platform_name, kind) for kind in classes},
+            "locales": catalogue.get("locales", []),
+            "saved": fingerprints.load_saved_presets(),
+            "platform_labels": {key: value.get("label", key) for key, value in catalogue.get("platforms", {}).items()},
+            "platform_support": {"windows": "Windows desktop build", "macos": "macOS desktop build", "android": "Android app", "ios": "Reference only — iOS requires WebKit and is not a Gecko target"},
+        }
+
+    def _do_fingerprint_save(self, name: str, device_class: str, preset_label: str, locale_label: str) -> list[dict[str, str]]:
+        return fingerprints.save_named_preset(name, self._platform, device_class, preset_label, locale_label)
+
+    def _do_fingerprint_delete(self, name: str) -> list[dict[str, str]]:
+        return fingerprints.delete_named_preset(name, self._platform)
+
+    def _do_fingerprint_apply(self, ids: list[str], device_class: str, preset_label: str, locale_label: str) -> str:
+        if not ids:
+            raise Problem("Select at least one profile.")
+        if len(ids) > 500:
+            raise Problem("Apply fingerprint settings to no more than 500 profiles at once.")
+        running = set(self._running())
+        if running.intersection(ids):
+            raise Problem("Close the selected profiles before changing their fingerprint settings.")
+        for profile_id in ids:
+            profile = store.load_profile(profile_id)
+            fingerprints.apply_device_preset(profile, self._platform, device_class, preset_label, locale_label)
+            store.save_profile(profile)
+        return f"Applied {preset_label} and {locale_label} to {len(ids)} profile(s). Close and reopen profiles to use the new settings."
+
+    def _do_create(self, name: str, device_class: str = "", preset_label: str = "", locale_label: str = "Melbourne, AU") -> str:
+        profile = store.create_profile(name)
+        if device_class and preset_label:
+            fingerprints.apply_device_preset(profile, self._platform, device_class, preset_label, locale_label)
+            store.save_profile(profile)
+        return profile["id"]
 
     def _do_temporary(self) -> None:
         profile = store.create_profile("Temporary private profile")

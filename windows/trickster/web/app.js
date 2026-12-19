@@ -283,7 +283,72 @@ async function launch(ids) {
 }
 const shut = async ids => { await run('Closing…', () => call('close', { ids }), n => `Closed ${n} profile${n === 1 ? '' : 's'}.`); await refresh(); };
 const check = p => run(`Checking the connection for ${p.name}…`, () => call('check', { id: p.id }), r => `${p.name}: ${r}`);
-const create = () => modal({ title: 'New profile', text: 'It gets its own logins, cookies and history.', body: field('Name', 'v', ''), acts: [{ label: 'Cancel' }, { label: 'Create', main: true, run: async m => { await call('create', { name: m.get('v') }); await refresh(); status('Profile created.', 'ok'); } }] });
+async function fingerprintOptions() {
+  return call('fingerprint_catalogue');
+}
+async function create() {
+  let catalogue;
+  try { catalogue = await fingerprintOptions(); } catch (e) { status(e.message, 'bad'); return; }
+  const kind = h('select', { class: 'input', name: 'device_class' }, catalogue.classes.map(x => h('option', { value: x }, x[0].toUpperCase() + x.slice(1))));
+  const preset = h('select', { class: 'input', name: 'preset_label' });
+  const locale = h('select', { class: 'input', name: 'locale_label' }, catalogue.locales.map(x => h('option', { value: x.label }, x.label)));
+  const update = () => preset.replaceChildren(...(catalogue.presets[kind.value] || []).map(x => h('option', { value: x.label }, x.label)));
+  kind.addEventListener('change', update); update();
+  modal({ title: 'New profile', text: 'Choose a name and optionally start with a ready-made fingerprint configuration. Unsupported fingerprint properties remain native to Firefox.',
+    body: h('div', {}, field('Profile name', 'v', ''), h('h3', {}, 'Fingerprint preset'), h('label', { class: 'field' }, h('span', {}, 'Device type'), kind),
+      h('label', { class: 'field' }, h('span', {}, 'Device / GPU preset'), preset), h('label', { class: 'field' }, h('span', {}, 'Locale and timezone'), locale)),
+    acts: [{ label: 'Cancel' }, { label: 'Create without preset', run: async m => { await call('create', { name: m.get('v') }); await refresh(); status('Profile created.', 'ok'); } },
+      { label: 'Create profile', main: true, run: async m => { await call('create', { name: m.get('v'), device_class: kind.value, preset_label: preset.value, locale_label: locale.value }); await refresh(); status('Profile created with fingerprint preset.', 'ok'); } }] });
+}
+async function fingerprintManager(targetIds = [...picked]) {
+  let catalogue;
+  try { catalogue = await fingerprintOptions(); } catch (e) { status(e.message, 'bad'); return; }
+  const kind = h('select', { class: 'input', name: 'device_class' }, catalogue.classes.map(x => h('option', { value: x }, x[0].toUpperCase() + x.slice(1))));
+  const preset = h('select', { class: 'input', name: 'preset_label' });
+  const locale = h('select', { class: 'input', name: 'locale_label' }, catalogue.locales.map(x => h('option', { value: x.label }, x.label)));
+  const saved = h('select', { class: 'input', name: 'saved_preset' }, [h('option', { value: '' }, 'Choose a saved configuration…')]);
+  const target = h('select', { class: 'input', name: 'target' }, [
+    h('option', { value: 'selected' }, targetIds.length ? `Selected profiles (${targetIds.length})` : 'Selected profiles (none)'),
+    h('option', { value: 'all' }, 'All profiles'),
+  ]);
+  const update = () => {
+    preset.replaceChildren(...(catalogue.presets[kind.value] || []).map(x => h('option', { value: x.label }, x.label)));
+  };
+  const savedForPlatform = () => catalogue.saved.filter(x => x.platform === catalogue.platform);
+  const updateSaved = () => saved.replaceChildren(h('option', { value: '' }, 'Choose a saved configuration…'),
+    ...savedForPlatform().map(x => h('option', { value: x.name }, x.name)));
+  kind.addEventListener('change', update);
+  saved.addEventListener('change', () => {
+    const item = savedForPlatform().find(x => x.name === saved.value);
+    if (!item) return;
+    kind.value = item.device_class; update(); preset.value = item.preset_label; locale.value = item.locale_label;
+  });
+  update(); updateSaved();
+  const name = field('Save current configuration as', 'save_name', '', { placeholder: 'e.g. Windows laptop - Melbourne' });
+  modal({ title: 'Fingerprint configuration manager', big: true,
+    text: `Platform: ${catalogue.platform}. Choose a device profile and locale, save named configurations for reuse, or apply one to selected/all profiles. Profiles must be closed before changes. Gecko keeps its native version-correct user-agent. Some catalogue values are reference metadata until the engine supports applying them.`,
+    body: h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Saved configurations'), saved),
+      h('label', { class: 'field' }, h('span', {}, 'Apply to'), target),
+      h('label', { class: 'field' }, h('span', {}, 'Device type'), kind),
+      h('label', { class: 'field' }, h('span', {}, 'Device / GPU / model preset'), preset),
+      h('label', { class: 'field' }, h('span', {}, 'Locale, timezone and location'), locale), name),
+    acts: [{ label: 'Cancel' },
+      { label: 'Delete saved', danger: true, run: async m => {
+        if (!saved.value) { m.say('Choose a saved configuration to delete.'); return; }
+        catalogue.saved = await call('fingerprint_delete', { name: saved.value }); updateSaved(); saved.value = ''; m.say('Saved configuration deleted.');
+      } },
+      { label: 'Save configuration', run: async m => {
+        if (!m.get('save_name').trim()) { m.say('Enter a name before saving.'); return; }
+        catalogue.saved = await call('fingerprint_save', { name: m.get('save_name'), device_class: kind.value, preset_label: preset.value, locale_label: locale.value });
+        updateSaved(); saved.value = m.get('save_name').trim(); m.say('Configuration saved on this computer.');
+      } },
+      { label: 'Apply configuration', main: true, run: async m => {
+        const ids = target.value === 'all' ? data.profiles.map(p => p.id) : targetIds;
+        if (!ids.length) { m.say('Tick one or more profiles in the profile list first, or choose All profiles.'); return false; }
+        const message = await call('fingerprint_apply', { ids, device_class: kind.value, preset_label: preset.value, locale_label: locale.value });
+        picked.clear(); await refresh(); status(message, 'ok');
+      } }] });
+}
 async function connection(p) {
   let c; try { c = await call('connection', { id: p.id }); } catch (e) { status(e.message, 'bad'); return; }
   const paste = field('Paste proxy', 'paste', '', { placeholder: 'host:port:username:password  or  http://host:port,username,password' });
@@ -339,7 +404,7 @@ function groupBox(ids, now) {
   modal({ title: ids.length > 1 ? `Group for ${ids.length} profiles` : 'Group', text: 'Choose a group you have, or type a new name.', body: h('div', {}, field('Group', 'v', now, { list: 'groups' }), list), acts: [{ label: 'Cancel' }, { label: 'Save', main: true, run: async m => { await call('group', { ids, group: m.get('v') }); picked.clear(); await refresh(); } }] });
 }
 const more = (p, at) => menu(at, [
-  { label: 'Proxy & start page', run: () => connection(p) }, { label: 'Group', run: () => groupBox([p.id], p.group) }, { label: 'Notes', run: () => notes(p) },
+  { label: 'Fingerprint configuration', run: () => fingerprintManager([p.id]) }, { label: 'Proxy & start page', run: () => connection(p) }, { label: 'Group', run: () => groupBox([p.id], p.group) }, { label: 'Notes', run: () => notes(p) },
   { label: p.pinned ? 'Unpin from top' : 'Pin to top', run: () => run('Saving…', async () => { await call('pin', { id: p.id, on: !p.pinned }); await refresh(); }) },
   { label: p.private ? 'Turn off private mode' : 'Turn on private mode', run: () => run('Saving…', async () => { await call('private', { id: p.id, on: !p.private }); await refresh(); }, 'Saved. It applies the next time the profile opens.') }, '-',
   { label: 'Duplicate', run: () => run('Copying…', async () => { await call('duplicate', { id: p.id }); await refresh(); }, 'Copied the settings. The copy is signed out.') },
@@ -423,7 +488,7 @@ async function pulse() {
 }
 async function start() {
   info = await call('boot'); applyLook();
-  $('new').onclick = create; $('temp').onclick = async () => { await run('Opening a temporary profile…', () => call('temporary'), 'Open. It’s erased when you close it.'); await refresh(); };
+  $('new').onclick = create; $('fingerprints').onclick = () => fingerprintManager([...picked]); $('temp').onclick = async () => { await run('Opening a temporary profile…', () => call('temporary'), 'Open. It’s erased when you close it.'); await refresh(); };
   let wait; $('search').oninput = () => { clearTimeout(wait); wait = setTimeout(() => draw_list(), 120); };
   $('byno-go').onclick = byNumber; $('byno').onkeydown = e => { if (e.key === 'Enter') byNumber(); };
   $('close-all').onclick = () => confirmBox('Close all profiles?', `${data.open.length} open profile(s) will close.`, 'Close all', async () => { await shut(null); });

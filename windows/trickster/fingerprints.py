@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
+
+from . import profiles as profile_store
 
 CATALOGUE_PATH = Path(__file__).with_name("device-catalogue.json")
 
@@ -27,6 +31,58 @@ def available_presets(platform: str, device_class: str | None = None) -> list[di
 
 def available_locales() -> list[dict[str, Any]]:
     return load_catalogue()["locales"]
+
+
+def _saved_path() -> Path:
+    return profile_store.PROFILE_ROOT.parent / "FingerprintPresets.json"
+
+
+def load_saved_presets() -> list[dict[str, str]]:
+    path = _saved_path()
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return [item for item in data if isinstance(item, dict) and all(
+            isinstance(item.get(key), str) for key in ("name", "platform", "device_class", "preset_label", "locale_label")
+        )]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def save_named_preset(name: str, platform: str, device_class: str, preset_label: str, locale_label: str) -> list[dict[str, str]]:
+    name = " ".join(name.split())[:80]
+    if not name:
+        raise ValueError("Enter a name for this saved fingerprint configuration.")
+    if platform not in ("windows", "macos", "android"):
+        raise ValueError("That platform is not supported by the Gecko builds.")
+    if not any(x.get("label") == preset_label for x in available_presets(platform, device_class)):
+        raise ValueError("Choose a device preset from the catalogue.")
+    if not any(x.get("label") == locale_label for x in available_locales()):
+        raise ValueError("Choose a locale from the catalogue.")
+    items = [x for x in load_saved_presets() if not (x["platform"] == platform and x["name"].casefold() == name.casefold())]
+    items.append({"name": name, "platform": platform, "device_class": device_class, "preset_label": preset_label, "locale_label": locale_label})
+    path = _saved_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix="fingerprints-", suffix=".json", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(items, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return items
+
+
+def delete_named_preset(name: str, platform: str) -> list[dict[str, str]]:
+    items = [x for x in load_saved_presets() if not (x["platform"] == platform and x["name"] == name)]
+    path = _saved_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    return items
 
 
 def apply_device_preset(
