@@ -118,13 +118,6 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                     task = _TASKS.get(task_id)
                     self.send_json(200 if task else 404, task or {"error": "Task not found"})
                 return
-            if path.startswith("fleet/devices/"):
-                device_id = unquote(path.split("/", 2)[2])
-                try:
-                    self.send_json(200, remove_device(device_id))
-                except ValueError as exc:
-                    self.send_json(400, {"error": str(exc)})
-                return
             if path.startswith("profiles/"):
                 profile_id = unquote(path.split("/", 1)[1])
                 try:
@@ -181,6 +174,13 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                 self.send_json(401, {"error": "Bearer token required"}); return
             path = urlparse(self.path).path.strip("/")
             if path.startswith("profiles/"):
+            if path.startswith("fleet/devices/"):
+                device_id = unquote(path.split("/", 2)[2])
+                try:
+                    self.send_json(200, remove_device(device_id))
+                except ValueError as exc:
+                    self.send_json(400, {"error": str(exc)})
+                return
                 profile_id = unquote(path.split("/", 1)[1])
                 try:
                     delete_profile(profile_id)
