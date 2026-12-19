@@ -84,8 +84,13 @@ def migrate_chromium_cookies(
         if not required.issubset(columns):
             raise RuntimeError("The target Gecko cookie database has an unsupported schema.")
         inserted = 0
+        skipped_partitioned = 0
         now_us = int(time.time() * 1_000_000)
         for cookie in cookies:
+            # Do not mark a cookie partitioned while dropping its partition key.
+            if cookie.get("partitionKey") and "partitionKey" not in columns:
+                skipped_partitioned += 1
+                continue
             expiry = int(cookie.get("expires", -1))
             if expiry == -1:
                 # Firefox uses a far-future expiry for session cookies only when
@@ -111,7 +116,14 @@ def migrate_chromium_cookies(
                 "schemeMap": 0,
                 "isPartitioned": int(bool(cookie.get("partitionKey"))),
             }
+            if cookie.get("partitionKey") and "partitionKey" in columns:
+                values["partitionKey"] = str(cookie["partitionKey"])
             names = [key for key in values if key in columns]
+            # Replace the same cookie identity on repeat imports, preserving other cookies.
+            connection.execute(
+                "DELETE FROM moz_cookies WHERE originAttributes=? AND name=? AND host=? AND path=?",
+                (values["originAttributes"], values["name"], values["host"], values["path"]),
+            )
             placeholders = ",".join("?" for _ in names)
             connection.execute(
                 f"INSERT INTO moz_cookies ({','.join(names)}) VALUES ({placeholders})",
@@ -119,7 +131,7 @@ def migrate_chromium_cookies(
             )
             inserted += 1
         connection.commit()
-        return {"cookies_read": len(cookies), "cookies_imported": inserted}
+        return {"cookies_read": len(cookies), "cookies_imported": inserted, "cookies_skipped_partitioned": skipped_partitioned}
     except Exception:
         connection.rollback()
         raise
