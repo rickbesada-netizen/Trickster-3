@@ -223,6 +223,8 @@ def export_profile(profile_id: str, destination: str | Path) -> Path:
 
 def import_profile(source: str | Path, new_name: str | None = None, preserve_id: bool = False) -> dict[str, Any]:
     data = json.loads(Path(source).read_text(encoding="utf-8"))
+    if data.get("schema_version") != 2 or data.get("engine") != "gecko":
+        data = _migrate_trickster2_profile(data)
     validate_profile(data)
     if preserve_id:
         if profile_path(data["id"]).exists():
