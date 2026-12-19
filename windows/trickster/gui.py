@@ -14,7 +14,7 @@ from .cloud_sync import CloudSync
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .fingerprints import apply_device_preset, available_locales, available_presets
-from .fleet import discover_emulators, list_devices, remove_device, save_device, start_emulator
+from .fleet import discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
 from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox, open_firefox
 from .updater import UpdateError, available_update, download as download_update, open_installer
@@ -668,12 +668,32 @@ class TricksterWindow:
             try:
                 start_emulator(selected[0])
                 status.set(f"Started Android emulator: {selected[0]}")
+                window.after(1200, refresh_avds)
+            except Exception as exc:
+                messagebox.showerror("Android emulator", str(exc), parent=window)
+
+        def stop_selected():
+            selected = avd.selection()
+            if not selected:
+                messagebox.showinfo("Android emulator", "Select a running virtual device first.", parent=window)
+                return
+            rows, error = discover_emulators()
+            item = next((row for row in rows if row["name"] == selected[0]), None)
+            if error or not item or item["status"] != "running" or not item.get("serial"):
+                messagebox.showinfo("Android emulator", "That virtual device is not currently running.", parent=window)
+                refresh_avds()
+                return
+            try:
+                stop_emulator(item["serial"])
+                status.set(f"Stopped Android emulator: {selected[0]}")
+                window.after(800, refresh_avds)
             except Exception as exc:
                 messagebox.showerror("Android emulator", str(exc), parent=window)
 
         buttons = ttk.Frame(frame); buttons.pack(fill="x", pady=(8, 0))
         ttk.Button(buttons, text="Refresh emulators", command=refresh_avds).pack(side="left")
         ttk.Button(buttons, text="Start selected emulator", style="Primary.TButton", command=launch_selected).pack(side="left", padx=8)
+        ttk.Button(buttons, text="Stop selected emulator", command=stop_selected).pack(side="left")
         ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
         refresh_avds()
 
