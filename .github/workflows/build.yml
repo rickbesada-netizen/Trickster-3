@@ -64,6 +64,192 @@ jobs:
           if ($result -notmatch '^ok') { exit 1 }
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
+      - name: Set Windows installer version metadata
+        working-directory: windows/installer
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        shell: pwsh
+        run: |
+          $iss = Get-Content Trickster3.iss -Raw
+          $iss = $iss -replace '(?m)^AppVersion=.*
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: trickster3-windows-installer
+          path: windows/installer/Output/Trickster-3-Setup.exe
+          if-no-files-found: error
+
+  macos:
+    name: macOS Firefox app
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r windows/requirements.txt
+      - name: Install Firefox
+        run: ls -d /Applications/Firefox.app || brew install --cask firefox
+      - name: Compile and test
+        env:
+          TRICKSTER_FIREFOX_TEST: "1"   # opens real Firefox to prove the filter works
+        working-directory: windows
+        run: |
+          python -m compileall -q trickster
+          python -m unittest discover -s tests -v
+      - name: Set macOS build metadata
+        working-directory: windows
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: echo "BUILD_NUMBER = $BUILD_NUMBER" > trickster/_build.py
+      - name: Bundle geckodriver (opens proxy-with-login profiles; never downloaded at run time)
+        working-directory: windows
+        run: |
+          mkdir -p trickster/bin
+          arch=$(uname -m); [ "$arch" = "arm64" ] && asset=macos-aarch64 || asset=macos
+          curl -fsSL "https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-$asset.tar.gz" | tar -xz -C trickster/bin
+          chmod +x trickster/bin/geckodriver
+      - name: Build macOS app
+        working-directory: windows
+        run: python -m PyInstaller --noconfirm --clean --windowed --icon app.icns --add-data "trickster/bin:trickster/bin" --add-data "trickster/web:trickster/web" --name Trickster3 --add-data "trickster/device-catalogue.json:trickster" --add-data "trickster/cloud_config.json:trickster" --collect-all keyring --collect-submodules selenium.webdriver --collect-data selenium run_gui.py
+      - name: Open the finished app to prove its screen works
+        working-directory: windows
+        env:
+          TRICKSTER_SMOKE_FILE: smoke.txt
+        run: |
+          perl -e 'alarm 120; exec @ARGV' dist/Trickster3.app/Contents/MacOS/Trickster3 || true
+          echo "smoke: $(cat smoke.txt)"; grep -q '^ok' smoke.txt
+      - name: Package DMG
+        working-directory: windows
+        run: hdiutil create -volname "Trickster 3" -srcfolder dist/Trickster3.app -ov -format UDZO dist/Trickster-3-macOS.dmg
+      - name: Upload macOS installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: trickster3-macos-dmg
+          path: windows/dist/Trickster-3-macOS.dmg
+          if-no-files-found: error
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "13114758"
+          packages: "platform-tools build-tools;36.0.0"
+          accept-android-sdk-licenses: true
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Build the app
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: gradle :app:assembleRelease
+      - name: Upload the unsigned app
+        uses: actions/upload-artifact@v4
+        with:
+          name: trickster3-android-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+
+  publish:
+    name: Sign and publish Android
+    needs: android
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish-android
+    steps:
+      - name: Check the signing key
+        id: key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::warning::Not published. Add the SIGNING_KEY secret."; exit 0
+          fi
+          # Spaces and line breaks picked up while copying are harmless.
+          VALUE=$(printf '%s' "$SIGNING_KEY" | tr -d '[:space:]' | grep -oE 'T3KEY\.[0-9a-f]+\.[A-Za-z0-9+/=]+\.END' || true)
+          if [ -z "$VALUE" ]; then
+            echo "::error::SIGNING_KEY was cut off. It must start with T3KEY and finish with END."; exit 1
+          fi
+          PASS=$(printf '%s' "$VALUE" | cut -d. -f2); export PASS
+          echo "::add-mask::$PASS"
+          printf '%s' "$VALUE" | cut -d. -f3 | base64 -d > "$RUNNER_TEMP/release.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env PASS -alias release > /dev/null \
+            || { echo "::error::SIGNING_KEY is damaged. Paste it again."; exit 1; }
+          printf '%s' "$PASS" > "$RUNNER_TEMP/pass"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.key.outputs.found
+        with:
+          name: trickster3-android-unsigned
+      - name: Sign and publish
+        if: steps.key.outputs.found
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$SIGNER" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias release --ks-pass "file:$RUNNER_TEMP/pass" \
+            --out Trickster-3-Android.apk app-release-unsigned.apk
+          echo "{\"build\": $BUILD}" > version.json
+          gh release view android >/dev/null 2>&1 || gh release create android --title "Trickster 3 for Android" --notes ""
+          gh release upload android Trickster-3-Android.apk --clobber
+          gh release upload android version.json --clobber
+          gh release edit android --notes "Build $BUILD. Open Trickster-3-Android.apk on your phone to install it."
+
+
+  publish-desktop:
+    name: Publish Windows and macOS installers
+    needs: [windows, macos]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish-desktop
+    steps:
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: trickster3-windows-installer
+          path: desktop/windows
+      - name: Download macOS installer
+        uses: actions/download-artifact@v4
+        with:
+          name: trickster3-macos-dmg
+          path: desktop/macos
+      - name: Publish desktop release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          gh release view desktop >/dev/null 2>&1 || gh release create desktop --title "Trickster 3 for Windows and macOS" --notes ""
+          printf '{"build":%s,"version":"3.0.%s","commit":"%s","windows":"Trickster-3-Setup.exe","macos":"Trickster-3-macOS.dmg"}\n' "$BUILD" "$BUILD" "$GITHUB_SHA" > desktop/latest.json
+          gh release upload desktop desktop/windows/Trickster-3-Setup.exe --clobber
+          gh release upload desktop desktop/macos/Trickster-3-macOS.dmg --clobber
+          gh release upload desktop desktop/latest.json --clobber
+          gh release edit desktop --title "Trickster 3 Build $BUILD" --notes "Latest successful desktop build: 3.0.$BUILD ($GITHUB_SHA). Windows: [Download installer](https://github.com/$GH_REPO/releases/download/desktop/Trickster-3-Setup.exe). macOS: [Download DMG](https://github.com/$GH_REPO/releases/download/desktop/Trickster-3-macOS.dmg). The release assets are replaced only after both platform builds and smoke tests succeed. These builds are currently unsigned."
+, "AppVersion=3.0.$env:BUILD_NUMBER"
+          Set-Content Trickster3.iss $iss
       - name: Build Windows installer
         working-directory: windows/installer
         shell: pwsh
