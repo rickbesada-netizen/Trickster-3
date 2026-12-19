@@ -43,13 +43,12 @@ class ScraperSchedulerTests(unittest.TestCase):
         self.assertEqual(parser.links, ["/item"])
 
     def test_robots_denial_prevents_fetch(self):
-        with patch("trickster.scraper_scheduler._validate_public_url", return_value="https://example.com/"), \\
-             patch("trickster.scraper_scheduler._robots_allowed", return_value=False), \\
-             patch("trickster.scraper_scheduler.urllib.request.build_opener") as opener:
-            with self.assertRaisesRegex(PermissionError, "robots.txt"):
-                scheduler.scrape("https://example.com/")
-            opener.assert_not_called()
-
+        with patch("trickster.scraper_scheduler._validate_public_url", return_value="https://example.com/"):
+            with patch("trickster.scraper_scheduler._robots_allowed", return_value=False):
+                with patch("trickster.scraper_scheduler.urllib.request.build_opener") as opener:
+                    with self.assertRaisesRegex(PermissionError, "robots.txt"):
+                        scheduler.scrape("https://example.com/")
+                    opener.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()
