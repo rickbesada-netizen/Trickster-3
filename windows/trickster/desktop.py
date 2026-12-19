@@ -166,13 +166,22 @@ class Api:
         """Return only presets supported by this desktop Gecko build."""
         platform_name = self._platform
         catalogue = fingerprints.load_catalogue()
-        classes = ("desktop", "laptop")
+        classes = ("phone", "tablet") if platform_name == "android" else ("desktop", "laptop")
         return {
             "platform": platform_name,
             "classes": list(classes),
             "presets": {kind: fingerprints.available_presets(platform_name, kind) for kind in classes},
             "locales": catalogue.get("locales", []),
+            "saved": fingerprints.load_saved_presets(),
+            "platform_labels": {key: value.get("label", key) for key, value in catalogue.get("platforms", {}).items()},
+            "platform_support": {"windows": "Windows desktop build", "macos": "macOS desktop build", "android": "Android app", "ios": "Reference only — iOS requires WebKit and is not a Gecko target"},
         }
+
+    def _do_fingerprint_save(self, name: str, device_class: str, preset_label: str, locale_label: str) -> list[dict[str, str]]:
+        return fingerprints.save_named_preset(name, self._platform, device_class, preset_label, locale_label)
+
+    def _do_fingerprint_delete(self, name: str) -> list[dict[str, str]]:
+        return fingerprints.delete_named_preset(name, self._platform)
 
     def _do_fingerprint_apply(self, ids: list[str], device_class: str, preset_label: str, locale_label: str) -> str:
         if not ids:
