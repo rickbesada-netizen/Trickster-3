@@ -29,10 +29,30 @@ def latest_release(timeout: int = 8) -> dict[str, Any]:
             data = json.loads(response.read().decode("utf-8"))
     except Exception as exc:
         raise UpdateError("Couldn't check for updates. Check your internet connection and try again.") from exc
-    match = re.search(r"Build\s+(\d+)", data.get("body") or "", re.IGNORECASE)
-    if not match:
+    build = _build_of(data, timeout)
+    if build is None:
         raise UpdateError("Couldn't read the newest version. Try again in a few minutes.")
-    return {"build": int(match.group(1)), "assets": data.get("assets", []), "html_url": data.get("html_url")}
+    return {"build": build, "assets": data.get("assets", []), "html_url": data.get("html_url")}
+
+
+def _build_of(release: dict[str, Any], timeout: int) -> int | None:
+    """The newest build number. The release's latest.json says it outright; the
+    title ("... Build 377") and notes ("Build 377" or "build: 3.0.377") are fallbacks,
+    since the notes' wording has changed before and broke this check."""
+    for asset in release.get("assets", []):
+        if asset.get("name") == "latest.json":
+            try:
+                req = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": "Trickster-3-Updater"})
+                with urllib.request.urlopen(req, timeout=timeout) as response:
+                    return int(json.loads(response.read().decode("utf-8"))["build"])
+            except Exception:
+                break
+    for text in (release.get("name") or "", release.get("body") or ""):
+        match = (re.search(r"build\W+\d+\.\d+\.(\d+)", text, re.IGNORECASE)
+                 or re.search(r"build\s*:?\s*(\d+)\b", text, re.IGNORECASE))
+        if match:
+            return int(match.group(1))
+    return None
 
 
 def available_update() -> dict[str, Any] | None:
