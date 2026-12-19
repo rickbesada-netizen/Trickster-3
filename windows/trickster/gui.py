@@ -14,7 +14,7 @@ from .cloud_sync import CloudSync
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .fingerprints import apply_device_preset, available_locales, available_presets
-from .fleet import discover_emulators, list_devices, start_emulator
+from .fleet import discover_emulators, list_devices, remove_device, save_device, start_emulator
 from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox, open_firefox
 from .updater import UpdateError, available_update, download as download_update, open_installer
@@ -559,52 +559,120 @@ class TricksterWindow:
             self._leave()
 
     def fleet_manager(self) -> None:
-        """Show this computer's inventory and locally installed Android virtual devices."""
+        """Manage local inventory records and Android emulators on this computer."""
         window = tk.Toplevel(self.root)
         window.title("Trickster 3 · Fleet manager")
-        window.geometry("760x520")
+        window.geometry("800x600")
         window.transient(self.root)
         frame = ttk.Frame(window, padding=16); frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Device inventory", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(frame, text="This computer is registered locally. Other devices appear after a future secure pairing/agent release.",
-                  style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(3, 10))
-        columns = ("platform", "class", "status", "name")
-        devices = ttk.Treeview(frame, columns=columns, show="headings", height=6)
-        for key, title, width in (("name", "Device", 260), ("platform", "Platform", 110), ("class", "Class", 110), ("status", "Status", 100)):
-            devices.heading(key, text=title); devices.column(key, width=width, anchor="w")
-        devices.pack(fill="x", pady=(0, 16))
-        for row in list_devices():
-            devices.insert("", "end", values=(row.get("display_name"), row.get("platform"), row.get("device_class"), row.get("status")))
+        ttk.Label(frame, text="This computer is detected automatically. You can also keep inventory records for your other devices. Registration here is an inventory record, not a live remote connection.",
+                  style="Muted.TLabel", wraplength=740).pack(anchor="w", pady=(3, 10))
+        devices = ttk.Treeview(frame, columns=("platform", "class", "status"), show="tree headings", height=7)
+        devices.heading("#0", text="Device")
+        devices.heading("platform", text="Platform")
+        devices.heading("class", text="Class")
+        devices.heading("status", text="Connection")
+        devices.column("#0", width=300, anchor="w")
+        for key in ("platform", "class", "status"):
+            devices.column(key, width=120, anchor="w")
+        devices.pack(fill="x", pady=(0, 6))
+
+        def refresh_devices():
+            devices.delete(*devices.get_children())
+            for row in list_devices():
+                devices.insert("", "end", iid=row["device_id"], text=row.get("display_name", "Unnamed"),
+                               values=(row.get("platform"), row.get("device_class"), row.get("status")))
+
+        def add_device():
+            dialog = tk.Toplevel(window)
+            dialog.title("Register device")
+            dialog.transient(window)
+            dialog.grab_set()
+            form = ttk.Frame(dialog, padding=16); form.pack(fill="both", expand=True)
+            name = tk.StringVar()
+            platform_var = tk.StringVar(value="windows")
+            class_var = tk.StringVar(value="laptop")
+            ttk.Label(form, text="Device name").grid(row=0, column=0, sticky="w", pady=5)
+            ttk.Entry(form, textvariable=name, width=32).grid(row=0, column=1, sticky="ew", pady=5)
+            ttk.Label(form, text="Platform").grid(row=1, column=0, sticky="w", pady=5)
+            ttk.Combobox(form, textvariable=platform_var, values=("windows", "macos", "android"), state="readonly").grid(row=1, column=1, sticky="ew", pady=5)
+            ttk.Label(form, text="Device class").grid(row=2, column=0, sticky="w", pady=5)
+            ttk.Combobox(form, textvariable=class_var, values=("desktop", "laptop", "phone", "tablet", "emulator"), state="readonly").grid(row=2, column=1, sticky="ew", pady=5)
+            ttk.Label(form, text="This adds an inventory record only. Pairing and live status require the device agent.",
+                      style="Muted.TLabel", wraplength=360).grid(row=3, column=0, columnspan=2, sticky="w", pady=10)
+
+            def save():
+                label = name.get().strip()
+                if not label:
+                    messagebox.showerror("Register device", "Enter a device name.", parent=dialog)
+                    return
+                import uuid
+                try:
+                    save_device({"device_id": "record-" + uuid.uuid4().hex,
+                                 "display_name": label, "platform": platform_var.get(),
+                                 "device_class": class_var.get()})
+                    dialog.destroy()
+                    refresh_devices()
+                except Exception as exc:
+                    messagebox.showerror("Register device", str(exc), parent=dialog)
+
+            actions = ttk.Frame(form); actions.grid(row=4, column=0, columnspan=2, sticky="e", pady=(8, 0))
+            ttk.Button(actions, text="Cancel", command=dialog.destroy).pack(side="right")
+            ttk.Button(actions, text="Add device", style="Primary.TButton", command=save).pack(side="right", padx=8)
+
+        def delete_device_record():
+            selected = devices.selection()
+            if not selected:
+                messagebox.showinfo("Remove device", "Select an inventory record first.", parent=window)
+                return
+            device_id = selected[0]
+            if device_id.startswith("local-"):
+                messagebox.showinfo("Remove device", "The current computer is detected automatically.", parent=window)
+                return
+            if not messagebox.askyesno("Remove device", "Remove this inventory record?", parent=window):
+                return
+            try:
+                remove_device(device_id)
+                refresh_devices()
+            except Exception as exc:
+                messagebox.showerror("Remove device", str(exc), parent=window)
+
+        inventory_actions = ttk.Frame(frame); inventory_actions.pack(fill="x", pady=(0, 14))
+        ttk.Button(inventory_actions, text="Add device", command=add_device).pack(side="left")
+        ttk.Button(inventory_actions, text="Remove record", command=delete_device_record).pack(side="left", padx=8)
+        refresh_devices()
 
         ttk.Label(frame, text="Android virtual devices", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(frame, text="Discovers Android SDK emulators installed on this computer. Starting one opens the official Android Emulator.",
-                  style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(3, 8))
-        avd = ttk.Treeview(frame, columns=("status",), show="tree headings", height=8)
+        ttk.Label(frame, text="Discover Android SDK emulators installed on this computer. Starting one opens the official Android Emulator.",
+                  style="Muted.TLabel", wraplength=740).pack(anchor="w", pady=(3, 8))
+        avd = ttk.Treeview(frame, columns=("status",), show="tree headings", height=7)
         avd.heading("#0", text="Virtual device"); avd.heading("status", text="Availability")
-        avd.column("#0", width=430, anchor="w"); avd.column("status", width=150, anchor="w")
+        avd.column("#0", width=450, anchor="w"); avd.column("status", width=150, anchor="w")
         avd.pack(fill="both", expand=True)
+        status = tk.StringVar(value="Checking Android SDK…")
+        ttk.Label(frame, textvariable=status, style="Muted.TLabel").pack(anchor="w", pady=(8, 4))
+
         def refresh_avds():
             avd.delete(*avd.get_children())
             rows, error = discover_emulators()
             for row in rows:
                 avd.insert("", "end", iid=row["name"], text=row["name"], values=(row["status"],))
-            if error:
-                status.set(error)
-            else:
-                status.set(f"{len(rows)} Android virtual device(s) found.")
-        status = tk.StringVar(value="Checking Android SDK…")
-        ttk.Label(frame, textvariable=status, style="Muted.TLabel").pack(anchor="w", pady=(8, 4))
-        buttons = ttk.Frame(frame); buttons.pack(fill="x", pady=(8, 0))
+            status.set(error or f"{len(rows)} Android virtual device(s) found.")
+
         def launch_selected():
             selected = avd.selection()
             if not selected:
-                messagebox.showinfo("Android emulator", "Select a virtual device first.", parent=window); return
+                messagebox.showinfo("Android emulator", "Select a virtual device first.", parent=window)
+                return
             try:
                 start_emulator(selected[0])
                 status.set(f"Started Android emulator: {selected[0]}")
             except Exception as exc:
                 messagebox.showerror("Android emulator", str(exc), parent=window)
-        ttk.Button(buttons, text="Refresh", command=refresh_avds).pack(side="left")
+
+        buttons = ttk.Frame(frame); buttons.pack(fill="x", pady=(8, 0))
+        ttk.Button(buttons, text="Refresh emulators", command=refresh_avds).pack(side="left")
         ttk.Button(buttons, text="Start selected emulator", style="Primary.TButton", command=launch_selected).pack(side="left", padx=8)
         ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
         refresh_avds()
