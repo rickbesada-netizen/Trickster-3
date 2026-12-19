@@ -50,13 +50,18 @@ The fleet manager is a device inventory and browser quality-assurance system for
 ## Capacity and limits
 The application should not impose arbitrary low profile/device counts. Actual capacity is bounded by device RAM, CPU, disk, network, OS limits, emulator overhead and backend quotas. The scheduler must use configurable concurrency and back-pressure rather than promising unlimited simultaneous execution.
 
-## Delivery sequence
-1. Shared fleet/job schema and validation.
-2. Local device inventory and pairing on Windows/macOS/Android.
-3. Heartbeats, status dashboard and capability reporting.
-4. QA job queue, scheduler, per-device results and cancellation.
-5. Android SDK emulator lifecycle manager on supported desktop hosts.
-6. Organisation roles, audit trail, encrypted configuration sync and fleet health reporting.
-7. Cross-platform UI integration and automated tests.
+## Current implementation status (2026-12-19)
+- Windows/macOS main desktop app: Fleet & Scheduler entry in the sidebar.
+- Device inventory: local machine shown; manually added devices remain explicitly marked as inventory-only until secure pairing exists.
+- Android emulators on Windows/macOS development hosts: discover installed AVDs; create from an installed SDK system image; start, stop and delete from the Fleet & Scheduler screen. This controls the desktop host's Android SDK, not emulators running on a remote phone.
+- Website research scheduler: add public URLs, run immediately or at 15-minute to 7-day intervals, pause/resume/delete schedules, and view saved results. Captures page title, readable text, links and optional keyword matches. Jobs run while Trickster is open.
+- Scraper safeguards: public-routable hosts only, robots.txt checks, descriptive user agent, 2 MB page limit, request timeouts and no login/CAPTCHA/access-control bypass.
+- Local automation API: authenticated loopback routes for emulator lifecycle and scraper schedules.
+
+## Not yet implemented
+- Authenticated cross-device pairing, heartbeat/online status, remote device commands and remote fleet job execution.
+- A multi-device QA job scheduler with device targeting, concurrency, retries and cancellation.
+- Browser-rendered scraping for JavaScript-heavy pages, custom CSS/XPath selectors, authenticated sessions or structured field mapping.
+- Android-phone-side emulator hosting (Android devices are clients; Android SDK emulators are created on a desktop host).
 
 A stage is complete only after its platform implementation, tests and build artefacts pass. A schema or specification alone is not a completed UI or remote-control feature.
