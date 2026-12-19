@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trickster.invalid/schemas/fleet-v1.json",
+  "title": "Trickster 3 device fleet and QA job",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "fleet_id", "name", "devices", "jobs"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "fleet_id": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 120},
+    "description": {"type": "string", "maxLength": 1000},
+    "devices": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/device"}
+    },
+    "jobs": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/job"}
+    }
+  },
+  "$defs": {
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device_id", "platform", "device_class", "display_name", "status"],
+      "properties": {
+        "device_id": {"type": "string", "minLength": 1, "maxLength": 120},
+        "display_name": {"type": "string", "minLength": 1, "maxLength": 120},
+        "platform": {"enum": ["windows", "macos", "android"]},
+        "device_class": {"enum": ["desktop", "laptop", "phone", "tablet", "emulator"]},
+        "status": {"enum": ["unpaired", "online", "offline", "busy", "needs_update", "error"]},
+        "app_version": {"type": ["string", "null"]},
+        "last_seen_at": {"type": ["string", "null"], "format": "date-time"},
+        "capabilities": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "labels": {"type": "array", "items": {"type": "string", "maxLength": 64}},
+        "resource_snapshot": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "cpu_percent": {"type": "number", "minimum": 0, "maximum": 100},
+            "memory_used_bytes": {"type": "integer", "minimum": 0},
+            "memory_total_bytes": {"type": "integer", "minimum": 0},
+            "storage_free_bytes": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["job_id", "name", "kind", "status", "target_device_ids"],
+      "properties": {
+        "job_id": {"type": "string", "minLength": 1, "maxLength": 120},
+        "name": {"type": "string", "minLength": 1, "maxLength": 120},
+        "kind": {"enum": ["browser_compatibility", "profile_integrity", "privacy_regression", "performance_smoke", "screenshot_capture"]},
+        "status": {"enum": ["draft", "queued", "running", "succeeded", "failed", "cancelled"]},
+        "target_device_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "profile_id": {"type": ["string", "null"]},
+        "schedule": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "not_before": {"type": ["string", "null"], "format": "date-time"},
+            "timezone": {"type": "string", "default": "UTC"}
+          }
+        },
+        "created_at": {"type": ["string", "null"], "format": "date-time"},
+        "started_at": {"type": ["string", "null"], "format": "date-time"},
+        "finished_at": {"type": ["string", "null"], "format": "date-time"},
+        "result_summary": {"type": ["string", "null"], "maxLength": 4000}
+      }
+    }
+  }
+}
