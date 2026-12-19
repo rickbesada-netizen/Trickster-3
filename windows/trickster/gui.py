@@ -715,8 +715,36 @@ class TricksterWindow:
             except Exception as exc:
                 messagebox.showerror("Android emulator", str(exc), parent=window)
 
+        def create_avd():
+            dialog = tk.Toplevel(window); dialog.title("Create Android virtual device")
+            dialog.transient(window); dialog.grab_set()
+            form = ttk.Frame(dialog, padding=16); form.pack(fill="both", expand=True)
+            name, image, device = tk.StringVar(value="Trickster_Pixel_API_35"), tk.StringVar(value="system-images;android-35;google_apis;x86_64"), tk.StringVar(value="pixel_8")
+            for row, label, var, width in (
+                (0, "Emulator name", name, 36),
+                (1, "Installed system image package", image, 56),
+                (2, "Android Studio device ID", device, 24),
+            ):
+                ttk.Label(form, text=label).grid(row=row, column=0, sticky="w", pady=5)
+                ttk.Entry(form, textvariable=var, width=width).grid(row=row, column=1, sticky="ew", pady=5)
+            ttk.Label(form, text="The system image must already be installed in Android Studio > SDK Manager > SDK Platforms. Default is Android 15 Google APIs x86_64.",
+                      style="Muted.TLabel", wraplength=520).grid(row=3, column=0, columnspan=2, sticky="w", pady=8)
+            def create():
+                status.set("Creating Android virtual device…")
+                def work():
+                    try:
+                        create_emulator(name.get().strip(), image.get().strip(), device.get().strip())
+                        self.root.after(0, lambda: (dialog.destroy(), refresh_avds(), status.set("Android virtual device created.")))
+                    except Exception as exc:
+                        self.root.after(0, lambda: messagebox.showerror("Create Android emulator", str(exc), parent=dialog))
+                threading.Thread(target=work, daemon=True).start()
+            actions = ttk.Frame(form); actions.grid(row=4, column=0, columnspan=2, sticky="e", pady=(8, 0))
+            ttk.Button(actions, text="Cancel", command=dialog.destroy).pack(side="right")
+            ttk.Button(actions, text="Create emulator", style="Primary.TButton", command=create).pack(side="right", padx=8)
+
         buttons = ttk.Frame(frame); buttons.pack(fill="x", pady=(8, 0))
-        ttk.Button(buttons, text="Refresh emulators", command=refresh_avds).pack(side="left")
+        ttk.Button(buttons, text="Create emulator", command=create_avd).pack(side="left")
+        ttk.Button(buttons, text="Refresh emulators", command=refresh_avds).pack(side="left", padx=6)
         ttk.Button(buttons, text="Start selected emulator", style="Primary.TButton", command=launch_selected).pack(side="left", padx=8)
         ttk.Button(buttons, text="Stop selected emulator", command=stop_selected).pack(side="left", padx=8)
         ttk.Button(buttons, text="Delete selected emulator", command=delete_selected).pack(side="left")
