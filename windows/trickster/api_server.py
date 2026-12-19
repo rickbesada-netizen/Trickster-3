@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlparse
 import keyring
 
 from .launcher import open_firefox
-from .fleet import discover_emulators, list_devices, start_emulator
+from .fleet import discover_emulators, list_devices, remove_device, save_device, start_emulator
 from .profiles import create_profile, delete_profile, duplicate_profile, list_profiles, load_profile
 
 SERVICE = "Trickster3.Automation"
@@ -118,6 +118,13 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                     task = _TASKS.get(task_id)
                     self.send_json(200 if task else 404, task or {"error": "Task not found"})
                 return
+            if path.startswith("fleet/devices/"):
+                device_id = unquote(path.split("/", 2)[2])
+                try:
+                    self.send_json(200, remove_device(device_id))
+                except ValueError as exc:
+                    self.send_json(400, {"error": str(exc)})
+                return
             if path.startswith("profiles/"):
                 profile_id = unquote(path.split("/", 1)[1])
                 try:
@@ -137,6 +144,9 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
             try:
                 data = self.body()
                 path = urlparse(self.path).path.strip("/")
+                if path == "fleet/devices":
+                    rows = save_device(data)
+                    self.send_json(201, rows); return
                 if path == "fleet/android/emulators/start":
                     name = str(data.get("name", ""))
                     process = start_emulator(name)
