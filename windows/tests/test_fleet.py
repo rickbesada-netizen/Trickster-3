@@ -97,6 +97,22 @@ class FleetTests(unittest.TestCase):
         self.assertEqual([row["name"] for row in rows], ["Pixel_8_API_35", "Tablet_API_34"])
 
 
+    def test_create_emulator_uses_installed_sdk_image(self):
+        completed = type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        with patch.dict("os.environ", {}, clear=True), \\
+             patch("trickster.fleet.shutil.which", return_value="/sdk/avdmanager"), \\
+             patch("trickster.fleet.discover_emulators", return_value=([], None)), \\
+             patch("trickster.fleet.subprocess.run", return_value=completed) as run:
+            fleet.create_emulator("Trickster_Pixel", "system-images;android-35;google_apis;x86_64", "pixel_8")
+        self.assertEqual(run.call_args.args[0], [
+            "/sdk/avdmanager", "create", "avd", "-n", "Trickster_Pixel",
+            "-k", "system-images;android-35;google_apis;x86_64", "-d", "pixel_8", "-f"
+        ])
+
+    def test_create_emulator_rejects_shell_metacharacters(self):
+        with self.assertRaisesRegex(ValueError, "emulator name"):
+            fleet.create_emulator("Pixel;whoami", "system-images;android-35;google_apis;x86_64")
+
     def test_delete_emulator_rejects_control_characters(self):
         with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \
              patch("trickster.fleet.discover_emulators") as discover, \
