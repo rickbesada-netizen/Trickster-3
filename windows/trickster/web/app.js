@@ -342,6 +342,18 @@ async function fingerprintManager(targetIds = [...picked]) {
         catalogue.saved = await call('fingerprint_save', { name: m.get('save_name'), device_class: kind.value, preset_label: preset.value, locale_label: locale.value });
         updateSaved(); saved.value = m.get('save_name').trim(); m.say('Configuration saved on this computer.');
       } },
+      { label: 'Randomise selected', run: async m => {
+        const ids = targetIds;
+        if (!ids.length) { m.say('Select one or more profiles in the profile list first.'); return false; }
+        const message = await call('fingerprint_randomize', { ids });
+        picked.clear(); await refresh(); status(message, 'ok');
+      } },
+      { label: 'Randomise all profiles', run: async m => {
+        const ids = data.profiles.map(p => p.id);
+        if (!ids.length) { m.say('There are no profiles to randomise.'); return false; }
+        const message = await call('fingerprint_randomize', { ids });
+        picked.clear(); await refresh(); status(message, 'ok');
+      } },
       { label: 'Apply configuration', main: true, run: async m => {
         const ids = target.value === 'all' ? data.profiles.map(p => p.id) : targetIds;
         if (!ids.length) { m.say('Tick one or more profiles in the profile list first, or choose All profiles.'); return false; }
