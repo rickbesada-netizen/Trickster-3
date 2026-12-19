@@ -248,6 +248,8 @@ def _migrate_trickster2_profile(data: dict[str, Any]) -> dict[str, Any]:
 def import_profile(source: str | Path, new_name: str | None = None, preserve_id: bool = False) -> dict[str, Any]:
     data = json.loads(Path(source).read_text(encoding="utf-8"))
     if data.get("schema_version") != 2 or data.get("engine") != "gecko":
+        if not any(key in data for key in ("fingerprint", "fingerprint_config", "device", "profile_id")):
+            validate_profile(data)
         data = _migrate_trickster2_profile(data)
     validate_profile(data)
     if preserve_id:
