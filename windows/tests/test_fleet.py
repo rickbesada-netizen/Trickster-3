@@ -1,0 +1,66 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from trickster import fleet
+
+
+class FleetTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root_patch = patch("trickster.fleet._root", return_value=Path(self.temp.name))
+        self.root_patch.start()
+
+    def tearDown(self):
+        self.root_patch.stop()
+        self.temp.cleanup()
+
+    def test_local_device_is_always_present(self):
+        rows = fleet.list_devices()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["status"], "online")
+        self.assertTrue(rows[0]["device_id"].startswith("local-"))
+
+    def test_register_and_remove_paired_device_record(self):
+        fleet.save_device({
+            "device_id": "phone-1",
+            "display_name": "Test Android phone",
+            "platform": "android",
+            "device_class": "phone",
+        })
+        self.assertEqual([d["device_id"] for d in fleet.list_devices()], [
+            fleet.local_device()["device_id"], "phone-1"
+        ])
+        rows = fleet.remove_device("phone-1")
+        self.assertEqual(len(rows), 1)
+
+    def test_local_device_cannot_be_removed(self):
+        with self.assertRaises(ValueError):
+            fleet.remove_device(fleet.local_device()["device_id"])
+
+    def test_rejects_unsupported_device_platform(self):
+        with self.assertRaises(ValueError):
+            fleet.save_device({
+                "device_id": "bad", "display_name": "Bad", "platform": "ios",
+                "device_class": "phone",
+            })
+
+    def test_emulator_discovery_reports_missing_sdk(self):
+        with patch("trickster.fleet._android_sdk_tools", return_value=(None, None)):
+            rows, error = fleet.discover_emulators()
+        self.assertEqual(rows, [])
+        self.assertIn("Android Emulator not found", error)
+
+    def test_emulator_discovery_lists_installed_avds(self):
+        completed = type("Completed", (), {"returncode": 0, "stdout": "Pixel_8_API_35\nTablet_API_34\n", "stderr": ""})()
+        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \
+             patch("trickster.fleet.subprocess.run", return_value=completed):
+            rows, error = fleet.discover_emulators()
+        self.assertIsNone(error)
+        self.assertEqual([row["name"] for row in rows], ["Pixel_8_API_35", "Tablet_API_34"])
+
+
+if __name__ == "__main__":
+    unittest.main()
