@@ -282,6 +282,9 @@ class TricksterWindow:
             profile = create_profile(name)
             self.selected_id = profile["id"]
             self.refresh()
+            # Do not leave a newly-created profile with an unconfigured identity:
+            # immediately open the same editor used by the Fingerprint action.
+            self.fingerprint()
         except Exception as exc:
             messagebox.showerror("Create profile", str(exc), parent=self.root)
 
