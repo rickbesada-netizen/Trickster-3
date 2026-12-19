@@ -81,5 +81,32 @@ class ProfileStorageTests(unittest.TestCase):
             import_profile(target)
 
 
+    def test_import_migrates_trickster2_fingerprint_without_losing_source(self):
+        legacy = {
+            "profile_id": "windows_desktop_nvidia",
+            "name": "Old NVIDIA profile",
+            "platform": "Win32",
+            "user_agent": "Mozilla/5.0 Chrome/128",
+            "viewport": {"width": 1920, "height": 1080},
+            "locale": "en-AU",
+            "timezone_id": "Australia/Melbourne",
+            "hardware_concurrency": 12,
+            "device_memory": 16,
+            "canvas_seed": 918273,
+            "webgl_vendor": "Google Inc. (NVIDIA)",
+            "webgl_renderer": "ANGLE (NVIDIA, RTX 3070)",
+            "fonts": ["Arial", "Segoe UI"],
+            "unknown_t2_setting": {"keep": True},
+        }
+        target = Path(self.temp.name) / "trickster2.json"
+        target.write_text(json.dumps(legacy), encoding="utf-8")
+        imported = import_profile(target)
+        windows = imported["platform_fingerprints"]["windows"]
+        self.assertEqual(windows["settings"]["screen"]["width"], 1920)
+        self.assertEqual(windows["settings"]["hardware"]["hardware_concurrency"], 12)
+        self.assertEqual(windows["fingerprint"]["webgl_renderer"], "ANGLE (NVIDIA, RTX 3070)")
+        self.assertIsNone(imported["settings"]["user_agent"])
+        self.assertEqual(imported["legacy_trickster2"]["unknown_t2_setting"], {"keep": True})
+
 if __name__ == "__main__":
     unittest.main()
