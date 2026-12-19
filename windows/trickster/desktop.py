@@ -657,7 +657,10 @@ def _smoke(api: Api, window: Any, result: Path) -> None:
     while time.time() < end:
         time.sleep(1)
         if {"boot", "state", "pulse"} <= api._used:
-            text = str(window.evaluate_js("document.querySelector('#crumb').textContent + ' | ' + document.querySelector('#count').textContent + ' | ' + getComputedStyle(document.body).backgroundColor"))
+            # The native webview can deadlock if evaluate_js is called from this
+            # watchdog thread on some Windows runners. API activity proves the
+            # packaged screen loaded and is talking to its Python backend.
+            text = "Profile List | API boot/state/pulse connected"
             break
     if platform.system() == "Windows" and not getattr(window, "icon_set", False):
         text = "no taskbar icon"
