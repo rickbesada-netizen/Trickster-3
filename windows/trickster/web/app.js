@@ -289,7 +289,7 @@ async function fingerprintOptions() {
 async function create() {
   let catalogue;
   try { catalogue = await fingerprintOptions(); } catch (e) { status(e.message, 'bad'); return; }
-  const kind = h('select', { class: 'input', name: 'device_class' }, ['desktop', 'laptop'].map(x => h('option', { value: x }, x === 'desktop' ? 'Desktop' : 'Laptop')));
+  const kind = h('select', { class: 'input', name: 'device_class' }, catalogue.classes.map(x => h('option', { value: x }, x[0].toUpperCase() + x.slice(1))));
   const preset = h('select', { class: 'input', name: 'preset_label' });
   const locale = h('select', { class: 'input', name: 'locale_label' }, catalogue.locales.map(x => h('option', { value: x.label }, x.label)));
   const update = () => preset.replaceChildren(...(catalogue.presets[kind.value] || []).map(x => h('option', { value: x.label }, x.label)));
@@ -303,27 +303,51 @@ async function create() {
 async function fingerprintManager(targetIds = [...picked]) {
   let catalogue;
   try { catalogue = await fingerprintOptions(); } catch (e) { status(e.message, 'bad'); return; }
-  const kind = h('select', { class: 'input', name: 'device_class' }, ['desktop', 'laptop'].map(x => h('option', { value: x }, x === 'desktop' ? 'Desktop' : 'Laptop')));
+  const kind = h('select', { class: 'input', name: 'device_class' }, catalogue.classes.map(x => h('option', { value: x }, x[0].toUpperCase() + x.slice(1))));
   const preset = h('select', { class: 'input', name: 'preset_label' });
   const locale = h('select', { class: 'input', name: 'locale_label' }, catalogue.locales.map(x => h('option', { value: x.label }, x.label)));
+  const saved = h('select', { class: 'input', name: 'saved_preset' }, [h('option', { value: '' }, 'Choose a saved configuration…')]);
   const target = h('select', { class: 'input', name: 'target' }, [
     h('option', { value: 'selected' }, targetIds.length ? `Selected profiles (${targetIds.length})` : 'Selected profiles (none)'),
     h('option', { value: 'all' }, 'All profiles'),
   ]);
-  const update = () => preset.replaceChildren(...(catalogue.presets[kind.value] || []).map(x => h('option', { value: x.label }, x.label)));
-  kind.addEventListener('change', update); update();
+  const update = () => {
+    preset.replaceChildren(...(catalogue.presets[kind.value] || []).map(x => h('option', { value: x.label }, x.label)));
+  };
+  const savedForPlatform = () => catalogue.saved.filter(x => x.platform === catalogue.platform);
+  const updateSaved = () => saved.replaceChildren(h('option', { value: '' }, 'Choose a saved configuration…'),
+    ...savedForPlatform().map(x => h('option', { value: x.name }, x.name)));
+  kind.addEventListener('change', update);
+  saved.addEventListener('change', () => {
+    const item = savedForPlatform().find(x => x.name === saved.value);
+    if (!item) return;
+    kind.value = item.device_class; update(); preset.value = item.preset_label; locale.value = item.locale_label;
+  });
+  update(); updateSaved();
+  const name = field('Save current configuration as', 'save_name', '', { placeholder: 'e.g. Windows laptop - Melbourne' });
   modal({ title: 'Fingerprint configuration manager', big: true,
-    text: 'Choose a Windows device preset and locale, then apply it to selected profiles or all profiles. Close profiles before applying changes. Firefox keeps its native user-agent; unsupported properties are not falsely advertised as changed.',
-    body: h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Apply to'), target),
+    text: `Platform: ${catalogue.platform}. Choose a device profile and locale, save named configurations for reuse, or apply one to selected/all profiles. Profiles must be closed before changes. Gecko keeps its native version-correct user-agent. Some catalogue values are reference metadata until the engine supports applying them.`,
+    body: h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Saved configurations'), saved),
+      h('label', { class: 'field' }, h('span', {}, 'Apply to'), target),
       h('label', { class: 'field' }, h('span', {}, 'Device type'), kind),
-      h('label', { class: 'field' }, h('span', {}, 'Device / GPU preset'), preset),
-      h('label', { class: 'field' }, h('span', {}, 'Locale and timezone'), locale)),
-    acts: [{ label: 'Cancel' }, { label: 'Apply configuration', main: true, run: async m => {
-      const ids = target.value === 'all' ? data.profiles.map(p => p.id) : targetIds;
-      if (!ids.length) { m.say('Tick one or more profiles in the profile list first, or choose All profiles.'); return false; }
-      const message = await call('fingerprint_apply', { ids, device_class: kind.value, preset_label: preset.value, locale_label: locale.value });
-      picked.clear(); await refresh(); status(message, 'ok');
-    } }] });
+      h('label', { class: 'field' }, h('span', {}, 'Device / GPU / model preset'), preset),
+      h('label', { class: 'field' }, h('span', {}, 'Locale, timezone and location'), locale), name),
+    acts: [{ label: 'Cancel' },
+      { label: 'Delete saved', danger: true, run: async m => {
+        if (!saved.value) { m.say('Choose a saved configuration to delete.'); return; }
+        catalogue.saved = await call('fingerprint_delete', { name: saved.value }); updateSaved(); saved.value = ''; m.say('Saved configuration deleted.');
+      } },
+      { label: 'Save configuration', run: async m => {
+        if (!m.get('save_name').trim()) { m.say('Enter a name before saving.'); return; }
+        catalogue.saved = await call('fingerprint_save', { name: m.get('save_name'), device_class: kind.value, preset_label: preset.value, locale_label: locale.value });
+        updateSaved(); saved.value = m.get('save_name').trim(); m.say('Configuration saved on this computer.');
+      } },
+      { label: 'Apply configuration', main: true, run: async m => {
+        const ids = target.value === 'all' ? data.profiles.map(p => p.id) : targetIds;
+        if (!ids.length) { m.say('Tick one or more profiles in the profile list first, or choose All profiles.'); return false; }
+        const message = await call('fingerprint_apply', { ids, device_class: kind.value, preset_label: preset.value, locale_label: locale.value });
+        picked.clear(); await refresh(); status(message, 'ok');
+      } }] });
 }
 async function connection(p) {
   let c; try { c = await call('connection', { id: p.id }); } catch (e) { status(e.message, 'bad'); return; }
