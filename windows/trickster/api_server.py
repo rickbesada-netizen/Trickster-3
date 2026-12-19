@@ -10,6 +10,7 @@ from urllib.parse import unquote, urlparse
 import keyring
 
 from .launcher import open_firefox
+from .fleet import discover_emulators, list_devices, start_emulator
 from .profiles import create_profile, delete_profile, duplicate_profile, list_profiles, load_profile
 
 SERVICE = "Trickster3.Automation"
@@ -102,6 +103,11 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
             if path == "profiles":
                 self.send_json(200, [{"id": p["id"], "name": p["name"], "group": p.get("group", "General"),
                     "engine": "gecko", "proxy_configured": bool(p.get("settings", {}).get("proxy"))} for p in list_profiles()]); return
+            if path == "fleet/devices":
+                self.send_json(200, list_devices()); return
+            if path == "fleet/android/emulators":
+                rows, error = discover_emulators()
+                self.send_json(200, {"devices": rows, "error": error}); return
             if path == "tasks":
                 with _TASK_LOCK:
                     self.send_json(200, list(_TASKS.values()))
@@ -131,6 +137,10 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
             try:
                 data = self.body()
                 path = urlparse(self.path).path.strip("/")
+                if path == "fleet/android/emulators/start":
+                    name = str(data.get("name", ""))
+                    process = start_emulator(name)
+                    self.send_json(202, {"started": name, "pid": process.pid}); return
                 if path == "profiles":
                     p = create_profile(str(data.get("name", "")))
                     self.send_json(201, {"id": p["id"], "name": p["name"]}); return
