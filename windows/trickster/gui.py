@@ -14,6 +14,7 @@ from .cloud_sync import CloudSync
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .fingerprints import apply_device_preset, available_locales, available_presets
+from .fleet import discover_emulators, list_devices, start_emulator
 from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox, open_firefox
 from .updater import UpdateError, available_update, download as download_update, open_installer
@@ -153,6 +154,8 @@ class TricksterWindow:
             item(f"All {len(names)} groups…", pick)
         section("Cloud sync")
         item("Sync profiles", self.cloud_sync); item("Sign in", self.cloud_sign_in); item("Sign out", self.cloud_sign_out)
+        section("Fleet")
+        item("Fleet manager", self.fleet_manager)
         section("System")
         item("Appearance", self.choose_appearance)
         def tools():
@@ -554,6 +557,57 @@ class TricksterWindow:
             self.root.deiconify()
         else:
             self._leave()
+
+    def fleet_manager(self) -> None:
+        """Show this computer's inventory and locally installed Android virtual devices."""
+        window = tk.Toplevel(self.root)
+        window.title("Trickster 3 · Fleet manager")
+        window.geometry("760x520")
+        window.transient(self.root)
+        frame = ttk.Frame(window, padding=16); frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Device inventory", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame, text="This computer is registered locally. Other devices appear after a future secure pairing/agent release.",
+                  style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(3, 10))
+        columns = ("platform", "class", "status", "name")
+        devices = ttk.Treeview(frame, columns=columns, show="headings", height=6)
+        for key, title, width in (("name", "Device", 260), ("platform", "Platform", 110), ("class", "Class", 110), ("status", "Status", 100)):
+            devices.heading(key, text=title); devices.column(key, width=width, anchor="w")
+        devices.pack(fill="x", pady=(0, 16))
+        for row in list_devices():
+            devices.insert("", "end", values=(row.get("display_name"), row.get("platform"), row.get("device_class"), row.get("status")))
+
+        ttk.Label(frame, text="Android virtual devices", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame, text="Discovers Android SDK emulators installed on this computer. Starting one opens the official Android Emulator.",
+                  style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(3, 8))
+        avd = ttk.Treeview(frame, columns=("status",), show="tree headings", height=8)
+        avd.heading("#0", text="Virtual device"); avd.heading("status", text="Availability")
+        avd.column("#0", width=430, anchor="w"); avd.column("status", width=150, anchor="w")
+        avd.pack(fill="both", expand=True)
+        def refresh_avds():
+            avd.delete(*avd.get_children())
+            rows, error = discover_emulators()
+            for row in rows:
+                avd.insert("", "end", iid=row["name"], text=row["name"], values=(row["status"],))
+            if error:
+                status.set(error)
+            else:
+                status.set(f"{len(rows)} Android virtual device(s) found.")
+        status = tk.StringVar(value="Checking Android SDK…")
+        ttk.Label(frame, textvariable=status, style="Muted.TLabel").pack(anchor="w", pady=(8, 4))
+        buttons = ttk.Frame(frame); buttons.pack(fill="x", pady=(8, 0))
+        def launch_selected():
+            selected = avd.selection()
+            if not selected:
+                messagebox.showinfo("Android emulator", "Select a virtual device first.", parent=window); return
+            try:
+                start_emulator(selected[0])
+                status.set(f"Started Android emulator: {selected[0]}")
+            except Exception as exc:
+                messagebox.showerror("Android emulator", str(exc), parent=window)
+        ttk.Button(buttons, text="Refresh", command=refresh_avds).pack(side="left")
+        ttk.Button(buttons, text="Start selected emulator", style="Primary.TButton", command=launch_selected).pack(side="left", padx=8)
+        ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
+        refresh_avds()
 
     def automation_api(self) -> None:
         if self.api_server is not None:
