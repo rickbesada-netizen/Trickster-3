@@ -80,6 +80,14 @@ class LocalApiTests(unittest.TestCase):
         self.assertEqual(result["pid"], 1234)
         start.assert_called_once_with("Pixel_API")
 
+    def test_stop_android_emulator_endpoint(self):
+        with patch("trickster.api_server.stop_emulator") as stop:
+            status, result = self.request("/fleet/android/emulators/stop", "POST",
+                                         {"serial": "emulator-5554"}, self.token)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["stopped"], "emulator-5554")
+        stop.assert_called_once_with("emulator-5554")
+
     def test_register_fleet_device(self):
         status, rows = self.request("/fleet/devices", "POST", {
             "device_id": "android-phone-1",
