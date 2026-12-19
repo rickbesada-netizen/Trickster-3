@@ -693,4 +693,5 @@ def main() -> None:
     if smoke:
         threading.Thread(target=_smoke, args=(api, window, Path(smoke)), daemon=True).start()
     webview.start(gui="edgechromium" if platform.system() == "Windows" else None)
+    stop_scheduler()
     guard.close_all()
