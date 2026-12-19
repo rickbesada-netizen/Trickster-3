@@ -59,6 +59,27 @@ class LocalApiTests(unittest.TestCase):
         self.assertEqual(current["status"], "succeeded")
         self.assertEqual(current["result"]["name"], "Queued profile")
 
+    def test_fleet_device_inventory_endpoint(self):
+        with patch("trickster.api_server.list_devices", return_value=[{"device_id": "local-1"}]):
+            status, rows = self.request("/fleet/devices", token=self.token)
+        self.assertEqual(status, 200)
+        self.assertEqual(rows[0]["device_id"], "local-1")
+
+    def test_android_emulator_discovery_endpoint(self):
+        with patch("trickster.api_server.discover_emulators", return_value=([{"name": "Pixel_API"}], None)):
+            status, result = self.request("/fleet/android/emulators", token=self.token)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["devices"][0]["name"], "Pixel_API")
+        self.assertIsNone(result["error"])
+
+    def test_android_emulator_start_requires_valid_avd(self):
+        with patch("trickster.api_server.start_emulator") as start:
+            start.return_value.pid = 1234
+            status, result = self.request("/fleet/android/emulators/start", "POST", {"name": "Pixel_API"}, self.token)
+        self.assertEqual(status, 202)
+        self.assertEqual(result["pid"], 1234)
+        start.assert_called_once_with("Pixel_API")
+
     def test_create_and_list_profile(self):
         status, created = self.request("/profiles", "POST", {"name": "API profile"}, self.token)
         self.assertEqual(status, 201)
