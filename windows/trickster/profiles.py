@@ -221,6 +221,30 @@ def export_profile(profile_id: str, destination: str | Path) -> Path:
     return target
 
 
+def _migrate_trickster2_profile(data: dict[str, Any]) -> dict[str, Any]:
+    """Convert a legacy Chromium profile while retaining its complete source document."""
+    import copy
+    legacy = copy.deepcopy(data)
+    raw = legacy.get("fingerprint") or legacy.get("fingerprint_config") or legacy.get("device") or legacy
+    if not isinstance(raw, dict): raw = {}
+    platform_text = str(raw.get("device_platform") or raw.get("platform") or legacy.get("platform") or "windows").lower()
+    platform = "android" if "android" in platform_text else "ios" if "ios" in platform_text or "iphone" in platform_text else "macos" if "mac" in platform_text else "windows"
+    device_class = str(raw.get("device_class") or ("phone" if platform in ("android", "ios") else "desktop"))
+    viewport = raw.get("viewport") if isinstance(raw.get("viewport"), dict) else raw.get("screen")
+    settings: dict[str, Any] = {}
+    if isinstance(viewport, dict):
+        settings["screen"] = {"width": int(viewport.get("width", 1280)), "height": int(viewport.get("height", 800)), "device_scale_factor": float(viewport.get("device_scale_factor", 1)), "touch": bool(viewport.get("touch", platform in ("android", "ios"))), "mobile": bool(viewport.get("mobile", platform in ("android", "ios")))}
+    for key in ("locale", "timezone_id", "geolocation", "accept_languages"):
+        if key in raw: settings[key] = copy.deepcopy(raw[key])
+    hardware = {}
+    for source, target in (("hardware_concurrency", "hardware_concurrency"), ("device_memory", "device_memory_gb")):
+        if source in raw: hardware[target] = raw[source]
+    if hardware: settings["hardware"] = hardware
+    fingerprint = {key: copy.deepcopy(raw[key]) for key in ("webgl_vendor", "webgl_renderer", "fonts", "canvas_seed", "audio_seed", "canvas_mode", "audio_mode") if key in raw}
+    fingerprint.update({"device_platform": platform, "device_class": device_class, "device_model": raw.get("device_model") or raw.get("label") or legacy.get("profile_id", "Imported T2 device"), "canvas_mode": fingerprint.get("canvas_mode", "native"), "audio_mode": fingerprint.get("audio_mode", "native"), "webrtc_policy": "default"})
+    now = now_iso()
+    return {"schema_version": 2, "id": str(legacy.get("id") or legacy.get("profile_id") or uuid.uuid4().hex[:12]), "name": str(legacy.get("name") or legacy.get("profile_id") or "Imported Trickster 2 profile")[:120], "group": str(legacy.get("group") or "General")[:80], "engine": "gecko", "created_at": now, "updated_at": now, "template_id": legacy.get("template_id"), "settings": {"user_agent": None, "accept_languages": settings.get("accept_languages", "en-US,en"), "locale": settings.get("locale", "en-US"), "timezone_id": settings.get("timezone_id"), "geolocation": settings.get("geolocation"), "screen": settings.get("screen", {"width": 1280, "height": 800, "device_scale_factor": 1, "touch": False, "mobile": False}), "hardware": settings.get("hardware", {}), "proxy": None, "private_browsing": False}, "fingerprint": {"device_preset_id": raw.get("profile_id") or raw.get("device_preset_id"), "webgl_vendor": fingerprint.get("webgl_vendor"), "webgl_renderer": fingerprint.get("webgl_renderer"), "font_profile_id": None, "canvas_mode": fingerprint["canvas_mode"], "audio_mode": fingerprint["audio_mode"], "webrtc_policy": "default"}, "privacy": {"block_trackers": True, "block_third_party_cookies": True, "block_mixed_content": True, "permissions": {"camera": False, "microphone": False, "location": False, "notifications": False, "clipboard": False}}, "sync": {"enabled": False, "revision": 0, "last_synced_at": None}, "platform_fingerprints": {platform: {"settings": settings, "fingerprint": fingerprint, "imported_from": "trickster2"}}, "legacy_trickster2": legacy}
+
 def import_profile(source: str | Path, new_name: str | None = None, preserve_id: bool = False) -> dict[str, Any]:
     data = json.loads(Path(source).read_text(encoding="utf-8"))
     if data.get("schema_version") != 2 or data.get("engine") != "gecko":
