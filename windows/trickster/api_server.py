@@ -173,7 +173,6 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
             if not self.authorized():
                 self.send_json(401, {"error": "Bearer token required"}); return
             path = urlparse(self.path).path.strip("/")
-            if path.startswith("profiles/"):
             if path.startswith("fleet/devices/"):
                 device_id = unquote(path.split("/", 2)[2])
                 try:
@@ -181,6 +180,7 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                 except ValueError as exc:
                     self.send_json(400, {"error": str(exc)})
                 return
+            if path.startswith("profiles/"):
                 profile_id = unquote(path.split("/", 1)[1])
                 try:
                     delete_profile(profile_id)
