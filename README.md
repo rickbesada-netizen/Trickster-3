@@ -40,6 +40,10 @@ Using Gecko on both platforms aligns the browser engine family. It does **not** 
 - Store secrets (proxy credentials, sync tokens and signing keys) outside source control.
 
 
+## Device fleet and QA scheduling
+
+The secure device inventory, fleet dashboard, authorised browser QA scheduler, Android SDK emulator management and capacity model are specified in [Fleet Management](docs/FLEET_MANAGEMENT.md). The shared fleet/job contract is `shared/fleet.schema.json`. These are the implementation contract and schema; UI and remote-agent delivery are staged separately and must not be described as complete until tested.
+
 ## Full product scope
 
 See [the local automation API](docs/AUTOMATION_API.md) and [the feature parity specification](docs/FEATURE_PARITY.md) for the complete Profile Browser + Trickster 2 requirements, platform support contract and delivery stages.
