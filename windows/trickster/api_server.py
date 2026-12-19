@@ -10,7 +10,8 @@ from urllib.parse import unquote, urlparse
 import keyring
 
 from .launcher import open_firefox
-from .fleet import delete_emulator, discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
+from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
+from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, update_job
 from .profiles import create_profile, delete_profile, duplicate_profile, list_profiles, load_profile
 
 SERVICE = "Trickster3.Automation"
@@ -108,6 +109,11 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
             if path == "fleet/android/emulators":
                 rows, error = discover_emulators()
                 self.send_json(200, {"devices": rows, "error": error}); return
+            if path == "scraper/jobs":
+                self.send_json(200, list_jobs()); return
+            if path.startswith("scraper/jobs/") and path.endswith("/result"):
+                job_id = path.split("/")[2]
+                self.send_json(200, latest_result(job_id) or {}); return
             if path == "tasks":
                 with _TASK_LOCK:
                     self.send_json(200, list(_TASKS.values()))
@@ -140,6 +146,10 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                 if path == "fleet/devices":
                     rows = save_device(data)
                     self.send_json(201, rows); return
+                if path == "fleet/android/emulators/create":
+                    name = str(data.get("name", ""))
+                    create_emulator(name, str(data.get("system_image", "")), str(data.get("device", "pixel_8")))
+                    self.send_json(201, {"created": name}); return
                 if path == "fleet/android/emulators/start":
                     name = str(data.get("name", ""))
                     process = start_emulator(name)
@@ -155,6 +165,18 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                 if path == "profiles":
                     p = create_profile(str(data.get("name", "")))
                     self.send_json(201, {"id": p["id"], "name": p["name"]}); return
+                if path == "scraper/jobs":
+                    terms = data.get("keywords", [])
+                    if isinstance(terms, str): terms = [part.strip() for part in terms.split(",") if part.strip()]
+                    job = add_job(str(data.get("name", "")), str(data.get("url", "")), int(data.get("interval_minutes", 60)), terms)
+                    self.send_json(201, job); return
+                if path.startswith("scraper/jobs/"):
+                    parts = path.split("/")
+                    job_id = parts[2]
+                    if len(parts) == 4 and parts[3] == "run":
+                        self.send_json(200, run_job(job_id)); return
+                    if len(parts) == 4 and parts[3] == "toggle":
+                        self.send_json(200, update_job(job_id, enabled=bool(data.get("enabled")))); return
                 if path == "tasks":
                     action = str(data.get("action", ""))
                     if action not in {"create_profile", "duplicate_profile", "delete_profile", "launch_profile"}:
@@ -181,6 +203,14 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
             if not self.authorized():
                 self.send_json(401, {"error": "Bearer token required"}); return
             path = urlparse(self.path).path.strip("/")
+            if path.startswith("scraper/jobs/"):
+                job_id = path.split("/", 2)[2]
+                try:
+                    delete_scrape_job(job_id)
+                    self.send_json(200, {"deleted": job_id})
+                except KeyError:
+                    self.send_json(404, {"error": "Scheduled scrape not found"})
+                return
             if path.startswith("fleet/devices/"):
                 device_id = unquote(path.split("/", 2)[2])
                 try:
