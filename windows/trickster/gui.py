@@ -14,7 +14,8 @@ from .cloud_sync import CloudSync
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .fingerprints import apply_device_preset, available_locales, available_presets
-from .fleet import delete_emulator, discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
+from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
+from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, start_scheduler, stop_scheduler, update_job
 from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox, open_firefox
 from .updater import UpdateError, available_update, download as download_update, open_installer
@@ -48,6 +49,7 @@ class TricksterWindow:
         self.query = tk.StringVar()
         self.query.trace_add("write", lambda *_: self._draw())
         self._build()
+        start_scheduler()
         guard.on_closed = lambda name, reason: self.root.after(0, lambda: self._filter_closed(name, reason))
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh()
@@ -121,6 +123,7 @@ class TricksterWindow:
 
     def _leave(self) -> None:
         self.root.withdraw(); self.root.update_idletasks()
+        stop_scheduler()
         guard.close_all()
         self.root.destroy()
 
@@ -156,6 +159,7 @@ class TricksterWindow:
         item("Sync profiles", self.cloud_sync); item("Sign in", self.cloud_sign_in); item("Sign out", self.cloud_sign_out)
         section("Fleet")
         item("Fleet manager", self.fleet_manager)
+        item("Scraper scheduler", self.scraper_scheduler)
         section("System")
         item("Appearance", self.choose_appearance)
         def tools():
@@ -718,6 +722,124 @@ class TricksterWindow:
         ttk.Button(buttons, text="Delete selected emulator", command=delete_selected).pack(side="left")
         ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
         refresh_avds()
+
+    def scraper_scheduler(self) -> None:
+        """Configure user-requested, robots.txt-compliant scheduled website research."""
+        window = tk.Toplevel(self.root)
+        window.title("Trickster 3 · Website scraper & scheduler")
+        window.geometry("980x620")
+        window.transient(self.root)
+        frame = ttk.Frame(window, padding=16); frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Scheduled website research", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame, text="Add public website URLs you are authorised to access. Trickster checks robots.txt, uses a descriptive user agent, limits each page to 2 MB and schedules at 15-minute minimum intervals. It does not sign in, bypass CAPTCHAs or evade site restrictions.",
+                  style="Muted.TLabel", wraplength=920).pack(anchor="w", pady=(4, 12))
+        columns = ("url", "interval", "status", "next")
+        table = ttk.Treeview(frame, columns=columns, show="tree headings", height=14)
+        table.heading("#0", text="Scrape job")
+        for key, title in (("url", "Website"), ("interval", "Every"), ("status", "Last result"), ("next", "Next run")):
+            table.heading(key, text=title)
+        table.column("#0", width=180, anchor="w")
+        table.column("url", width=350, anchor="w")
+        table.column("interval", width=80, anchor="center")
+        table.column("status", width=110, anchor="center")
+        table.column("next", width=170, anchor="w")
+        table.pack(fill="both", expand=True, pady=(0, 8))
+        status = tk.StringVar(value="Scheduler runs in the background while Trickster is open.")
+        ttk.Label(frame, textvariable=status, style="Muted.TLabel").pack(anchor="w", pady=(0, 8))
+
+        def refresh():
+            table.delete(*table.get_children())
+            for job in list_jobs():
+                next_run = str(job.get("next_run_at") or "—").replace("T", " ")[:16]
+                state = job.get("last_status", "queued") + ("" if job.get("enabled", True) else " · paused")
+                table.insert("", "end", iid=job["id"], text=job["name"],
+                             values=(job["url"], f'{job["interval_minutes"]} min', state, next_run))
+
+        def selected():
+            rows = table.selection()
+            if not rows:
+                messagebox.showinfo("Scraper scheduler", "Select a scheduled website first.", parent=window)
+                return None
+            return rows[0]
+
+        def add():
+            dialog = tk.Toplevel(window); dialog.title("Add scheduled website scrape")
+            dialog.transient(window); dialog.grab_set()
+            form = ttk.Frame(dialog, padding=16); form.pack(fill="both", expand=True)
+            name, url = tk.StringVar(), tk.StringVar()
+            interval, keywords = tk.StringVar(value="60"), tk.StringVar()
+            for row, label, var, width in (
+                (0, "Job name", name, 48), (1, "Website URL", url, 64),
+                (2, "Interval (minutes; 15–10080)", interval, 12),
+                (3, "Optional keywords (comma-separated)", keywords, 64),
+            ):
+                ttk.Label(form, text=label).grid(row=row, column=0, sticky="w", pady=5)
+                ttk.Entry(form, textvariable=var, width=width).grid(row=row, column=1, sticky="ew", pady=5)
+            ttk.Label(form, text="Results include page title, readable text, links and keyword matches.",
+                      style="Muted.TLabel", wraplength=480).grid(row=4, column=0, columnspan=2, sticky="w", pady=8)
+            def save():
+                try:
+                    add_job(name.get(), url.get(), int(interval.get()), [x.strip() for x in keywords.get().split(",") if x.strip()])
+                    dialog.destroy(); refresh()
+                    status.set("Scheduled website scrape added.")
+                except Exception as exc:
+                    messagebox.showerror("Add scrape job", str(exc), parent=dialog)
+            buttons = ttk.Frame(form); buttons.grid(row=5, column=0, columnspan=2, sticky="e", pady=(10, 0))
+            ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right")
+            ttk.Button(buttons, text="Add schedule", style="Primary.TButton", command=save).pack(side="right", padx=8)
+
+        def run_now():
+            job_id = selected()
+            if not job_id: return
+            status.set("Scraping website…")
+            def work():
+                try:
+                    result = run_job(job_id)
+                    message = f'Completed: {result["title"] or result["url"]} · {len(result["links"])} links extracted.'
+                    self.root.after(0, lambda: (status.set(message), refresh()))
+                except Exception as exc:
+                    self.root.after(0, lambda: (status.set(f"Scrape failed: {exc}"), refresh()))
+            threading.Thread(target=work, daemon=True).start()
+
+        def toggle():
+            job_id = selected()
+            if not job_id: return
+            job = next((x for x in list_jobs() if x["id"] == job_id), None)
+            if not job: return
+            try:
+                update_job(job_id, enabled=not job.get("enabled", True))
+                refresh(); status.set("Schedule " + ("resumed." if not job.get("enabled", True) else "paused."))
+            except Exception as exc:
+                messagebox.showerror("Scraper scheduler", str(exc), parent=window)
+
+        def remove():
+            job_id = selected()
+            if not job_id: return
+            if not messagebox.askyesno("Delete schedule", "Delete this scheduled scrape and keep its existing result files?", parent=window): return
+            try:
+                delete_scrape_job(job_id); refresh(); status.set("Schedule deleted.")
+            except Exception as exc:
+                messagebox.showerror("Scraper scheduler", str(exc), parent=window)
+
+        def results():
+            job_id = selected()
+            if not job_id: return
+            result = latest_result(job_id)
+            if not result:
+                messagebox.showinfo("Scrape results", "No successful scrape result is available yet.", parent=window); return
+            report = tk.Toplevel(window); report.title("Scrape result"); report.geometry("820x600")
+            view = tk.Text(report, wrap="word"); view.pack(fill="both", expand=True, padx=10, pady=10)
+            view.insert("1.0", f'Title: {result.get("title")}\nURL: {result.get("url")}\nFetched: {result.get("fetched_at")}\nKeyword matches: {", ".join(result.get("keyword_matches", []))}\n\nTEXT\n{result.get("text", "")}\n\nLINKS\n' + "\n".join(result.get("links", [])))
+            view.configure(state="disabled")
+
+        actions = ttk.Frame(frame); actions.pack(fill="x", pady=(4, 0))
+        ttk.Button(actions, text="Add website", style="Primary.TButton", command=add).pack(side="left")
+        ttk.Button(actions, text="Run now", command=run_now).pack(side="left", padx=6)
+        ttk.Button(actions, text="Pause / resume", command=toggle).pack(side="left")
+        ttk.Button(actions, text="View latest results", command=results).pack(side="left", padx=6)
+        ttk.Button(actions, text="Delete schedule", command=remove).pack(side="left")
+        ttk.Button(actions, text="Close", command=window.destroy).pack(side="right")
+        refresh()
 
     def automation_api(self) -> None:
         if self.api_server is not None:
