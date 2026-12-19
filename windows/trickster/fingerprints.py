@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .profiles import PROFILE_ROOT
+from . import profiles as profile_store
 
 CATALOGUE_PATH = Path(__file__).with_name("device-catalogue.json")
 
@@ -34,7 +34,7 @@ def available_locales() -> list[dict[str, Any]]:
 
 
 def _saved_path() -> Path:
-    return PROFILE_ROOT.parent / "FingerprintPresets.json"
+    return profile_store.PROFILE_ROOT.parent / "FingerprintPresets.json"
 
 
 def load_saved_presets() -> list[dict[str, str]]:
