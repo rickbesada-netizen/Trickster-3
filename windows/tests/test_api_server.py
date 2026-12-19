@@ -80,6 +80,14 @@ class LocalApiTests(unittest.TestCase):
         self.assertEqual(result["pid"], 1234)
         start.assert_called_once_with("Pixel_API")
 
+    def test_delete_android_emulator_endpoint(self):
+        with patch("trickster.api_server.delete_emulator") as delete:
+            status, result = self.request("/fleet/android/emulators/delete", "POST",
+                                         {"name": "Pixel_API"}, self.token)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["deleted"], "Pixel_API")
+        delete.assert_called_once_with("Pixel_API")
+
     def test_stop_android_emulator_endpoint(self):
         with patch("trickster.api_server.stop_emulator") as stop:
             status, result = self.request("/fleet/android/emulators/stop", "POST",
