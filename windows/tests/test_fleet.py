@@ -66,6 +66,22 @@ class FleetTests(unittest.TestCase):
                 fleet.start_emulator("Pixel")
             popen.assert_not_called()
 
+    def test_delete_emulator_requires_stopped_known_avd(self):
+        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \\
+             patch("trickster.fleet.discover_emulators", return_value=([{"name": "Pixel", "status": "available"}], None)), \\
+             patch("trickster.fleet.subprocess.run") as run:
+            run.return_value.returncode = 0
+            fleet.delete_emulator("Pixel")
+            self.assertEqual(run.call_args.args[0], ["/sdk/emulator", "-delete-avd", "Pixel"])
+
+    def test_delete_emulator_refuses_running_avd(self):
+        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \\
+             patch("trickster.fleet.discover_emulators", return_value=([{"name": "Pixel", "status": "running"}], None)), \\
+             patch("trickster.fleet.subprocess.run") as run:
+            with self.assertRaisesRegex(RuntimeError, "Stop the emulator"):
+                fleet.delete_emulator("Pixel")
+            run.assert_not_called()
+
     def test_emulator_discovery_reports_missing_sdk(self):
         with patch("trickster.fleet._android_sdk_tools", return_value=(None, None)):
             rows, error = fleet.discover_emulators()
