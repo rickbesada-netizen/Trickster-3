@@ -315,6 +315,7 @@ class MainActivity : AppCompatActivity() {
             item("Sign out") { signOutDialog() }
         } else item("Sign in") { signInDialog() }
         label("System")
+        item("Device & fleet") { AndroidFleet.show(this, profiles) }
         item("Appearance") { appearanceDialog() }
         item("Desktop sites: " + if (DesktopSites.on(this)) "on" else "off") { DesktopSites.set(this, !DesktopSites.on(this)); drawMenu() }
         item("App lock: " + if (AppLock.enabled(this)) "on" else "off") {
