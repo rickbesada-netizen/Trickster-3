@@ -97,5 +97,16 @@ class FleetTests(unittest.TestCase):
         self.assertEqual([row["name"] for row in rows], ["Pixel_8_API_35", "Tablet_API_34"])
 
 
+    def test_delete_emulator_rejects_control_characters(self):
+        with patch("trickster.fleet._android_sdk_tools", return_value=("/sdk/emulator", None)), \
+             patch("trickster.fleet.discover_emulators") as discover, \
+             patch("trickster.fleet.subprocess.run") as run:
+            for invalid in ("Pixel\nAPI", "Pixel\rAPI", "Pixel\0API"):
+                with self.assertRaisesRegex(ValueError, "Invalid emulator name"):
+                    fleet.delete_emulator(invalid)
+            discover.assert_not_called()
+            run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
