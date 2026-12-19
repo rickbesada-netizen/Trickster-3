@@ -93,25 +93,25 @@ class Profiles(private val context: Context) {
             platforms?.optJSONObject(platform)?.optJSONObject("settings")?.optJSONObject("proxy")?.remove("password_ref")
         }
         if (o.optInt("schema_version") != 2 || o.optString("engine") != "gecko") {
-            // Keep the complete T2 document while mapping known fields into the Windows fingerprint slot.
+            // Keep the complete T2 document and map its known values to the detected platform.
             val legacy = JSONObject(source.toString())
             val fp = legacy.optJSONObject("fingerprint") ?: legacy.optJSONObject("fingerprint_config") ?: legacy.optJSONObject("device") ?: legacy
-            val windowsSettings = JSONObject()
+            val platformText = fp.optString("device_platform", fp.optString("platform", legacy.optString("platform", "windows"))).lowercase()
+            val platform = when { "android" in platformText -> "android"; "ios" in platformText || "iphone" in platformText -> "ios"; "mac" in platformText -> "macos"; else -> "windows" }
+            val deviceClass = fp.optString("device_class", if (platform == "android" || platform == "ios") "phone" else "desktop")
+            val targetSettings = JSONObject()
             val screen = fp.optJSONObject("screen") ?: fp.optJSONObject("viewport")
-            if (screen != null) windowsSettings.put("screen", JSONObject().put("width", screen.optInt("width", 1280)).put("height", screen.optInt("height", 800)).put("device_scale_factor", screen.optDouble("device_scale_factor", 1.0)).put("touch", screen.optBoolean("touch", false)).put("mobile", screen.optBoolean("mobile", false)))
-            copyIfPresent(fp, windowsSettings, "user_agent", "user_agent")
-            copyIfPresent(fp, windowsSettings, "locale", "locale")
-            copyIfPresent(fp, windowsSettings, "timezone_id", "timezone_id")
-            copyIfPresent(fp, windowsSettings, "geolocation", "geolocation")
-            copyIfPresent(fp, windowsSettings, "accept_languages", "accept_languages")
+            if (screen != null) targetSettings.put("screen", JSONObject().put("width", screen.optInt("width", 1280)).put("height", screen.optInt("height", 800)).put("device_scale_factor", screen.optDouble("device_scale_factor", 1.0)).put("touch", screen.optBoolean("touch", platform == "android" || platform == "ios")).put("mobile", screen.optBoolean("mobile", platform == "android" || platform == "ios")))
+            listOf("user_agent", "locale", "timezone_id", "geolocation", "accept_languages").forEach { key -> copyIfPresent(fp, targetSettings, key, key) }
             val hardware = JSONObject()
             copyIfPresent(fp, hardware, "hardware_concurrency", "hardware_concurrency")
             copyIfPresent(fp, hardware, "device_memory", "device_memory_gb")
-            if (hardware.length() > 0) windowsSettings.put("hardware", hardware)
-            val windowsFingerprint = JSONObject()
-            listOf("platform", "webgl_vendor", "webgl_renderer", "fonts", "canvas_seed", "audio_seed", "canvas_mode", "audio_mode").forEach { key -> copyIfPresent(fp, windowsFingerprint, key, key) }
-            val platforms = o.optJSONObject("platform_fingerprints") ?: JSONObject().also { o.put("platform_fingerprints", it) }
-            platforms.put("windows", JSONObject().put("settings", windowsSettings).put("fingerprint", windowsFingerprint).put("imported_from", "trickster2"))
+            if (hardware.length() > 0) targetSettings.put("hardware", hardware)
+            val targetFingerprint = JSONObject()
+            listOf("platform", "webgl_vendor", "webgl_renderer", "fonts", "canvas_seed", "audio_seed", "canvas_mode", "audio_mode").forEach { key -> copyIfPresent(fp, targetFingerprint, key, key) }
+            targetFingerprint.put("device_platform", platform).put("device_class", deviceClass).put("device_model", fp.optString("device_model", fp.optString("label", legacy.optString("profile_id", "Imported T2 device"))))
+            val platformRecords = o.optJSONObject("platform_fingerprints") ?: JSONObject().also { o.put("platform_fingerprints", it) }
+            platformRecords.put(platform, JSONObject().put("settings", targetSettings).put("fingerprint", targetFingerprint).put("imported_from", "trickster2"))
             o.put("legacy_trickster2", legacy)
             o.put("schema_version", 2).put("engine", "gecko")
             if (!o.has("settings")) o.put("settings", JSONObject().put("accept_languages", "en-US,en").put("private_browsing", false).put("proxy", JSONObject.NULL))
