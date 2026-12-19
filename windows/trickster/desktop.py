@@ -24,6 +24,8 @@ from .cloud_sync import CloudSync
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .launcher import launch_firefox, open_firefox
 from . import proxy_relay
+from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, start_emulator, stop_emulator
+from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, start_scheduler, update_job
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .updater import UpdateError, available_update, download, open_installer
 from .version import BUILD_NUMBER, VERSION
@@ -83,6 +85,7 @@ class Api:
         self._used: set[str] = set()
         self._progress = ""
         self._pulling = threading.Lock()
+        start_scheduler()
         guard.on_closed = lambda name, reason: self._say(
             f"{name} was closed because {reason}. Open it again to carry on. The filter will be back on.", "filter")
 
@@ -543,6 +546,47 @@ class Api:
             self._server.shutdown(); self._server.server_close(); self._server = None
         return {"on": self._server is not None, "address": "http://127.0.0.1:8765", "token": self._token if self._server else ""}
 
+    # ---- device fleet, Android emulators and website research scheduler ----
+    def _do_fleet_state(self) -> dict[str, Any]:
+        emulators, error = discover_emulators()
+        return {"devices": list_devices(), "emulators": emulators, "emulator_error": error, "scrape_jobs": list_jobs()}
+
+    def _do_emulator_create(self, name: str, system_image: str, device: str = "pixel_8") -> str:
+        create_emulator(name, system_image, device)
+        return f"Created Android emulator {name}."
+
+    def _do_emulator_start(self, name: str) -> str:
+        process = start_emulator(name)
+        return f"Started Android emulator {name} (launcher PID {process.pid})."
+
+    def _do_emulator_stop(self, name: str) -> str:
+        rows, error = discover_emulators()
+        item = next((row for row in rows if row["name"] == name), None)
+        if error or not item or item.get("status") != "running" or not item.get("serial"):
+            raise Problem("That Android emulator is not currently running.")
+        stop_emulator(item["serial"])
+        return f"Stopped Android emulator {name}."
+
+    def _do_emulator_delete(self, name: str) -> str:
+        delete_emulator(name)
+        return f"Deleted Android emulator {name}."
+
+    def _do_scrape_add(self, name: str, url: str, interval_minutes: int = 60, keywords: str = "") -> dict[str, Any]:
+        terms = [part.strip() for part in keywords.split(",") if part.strip()]
+        return add_job(name, url, int(interval_minutes), terms)
+
+    def _do_scrape_run(self, id: str) -> dict[str, Any]:
+        return run_job(id)
+
+    def _do_scrape_toggle(self, id: str, enabled: bool) -> dict[str, Any]:
+        return update_job(id, enabled=bool(enabled))
+
+    def _do_scrape_delete(self, id: str) -> None:
+        delete_scrape_job(id)
+
+    def _do_scrape_result(self, id: str) -> dict[str, Any]:
+        return latest_result(id) or {}
+
     def _do_classic(self) -> None:
         """The older window, which still has the fingerprint and diagnostics screens."""
         if guard.open_count():
@@ -569,6 +613,7 @@ class Api:
 
     def _do_quit(self) -> None:
         self._leaving = True
+        stop_scheduler()
         guard.close_all()
         if self._window is not None:
             self._window.destroy()
