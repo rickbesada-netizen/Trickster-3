@@ -146,6 +146,26 @@ def start_emulator(name: str) -> subprocess.Popen:
     return subprocess.Popen([emulator, "-avd", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+
+def delete_emulator(name: str) -> None:
+    if not name or len(name) > 128 or any(c in name for c in "\\r\\n\\0"):
+        raise ValueError("Invalid emulator name.")
+    emulator, _ = _android_sdk_tools()
+    if not emulator:
+        raise RuntimeError("Android Emulator SDK was not found.")
+    available, error = discover_emulators()
+    if error:
+        raise RuntimeError(error)
+    match = next((row for row in available if row["name"] == name), None)
+    if match is None:
+        raise ValueError("That emulator is not in the installed Android Virtual Device list.")
+    if match["status"] == "running":
+        raise RuntimeError("Stop the emulator before deleting it.")
+    result = subprocess.run([emulator, "-delete-avd", name], capture_output=True, text=True, timeout=30, check=False)
+    if result.returncode:
+        raise RuntimeError((result.stderr or result.stdout or "Unable to delete Android virtual device.").strip())
+
+
 def stop_emulator(serial: str) -> None:
     _, adb = _android_sdk_tools()
     if not adb:
