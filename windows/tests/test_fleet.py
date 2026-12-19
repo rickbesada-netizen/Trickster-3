@@ -1,4 +1,5 @@
 import json
+from contextlib import ExitStack
 import tempfile
 import unittest
 from pathlib import Path
@@ -99,10 +100,11 @@ class FleetTests(unittest.TestCase):
 
     def test_create_emulator_uses_installed_sdk_image(self):
         completed = type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
-        with patch.dict("os.environ", {}, clear=True), \\
-             patch("trickster.fleet.shutil.which", return_value="/sdk/avdmanager"), \\
-             patch("trickster.fleet.discover_emulators", return_value=([], None)), \\
-             patch("trickster.fleet.subprocess.run", return_value=completed) as run:
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict("os.environ", {}, clear=True))
+            stack.enter_context(patch("trickster.fleet.shutil.which", return_value="/sdk/avdmanager"))
+            stack.enter_context(patch("trickster.fleet.discover_emulators", return_value=([], None)))
+            run = stack.enter_context(patch("trickster.fleet.subprocess.run", return_value=completed))
             fleet.create_emulator("Trickster_Pixel", "system-images;android-35;google_apis;x86_64", "pixel_8")
         self.assertEqual(run.call_args.args[0], [
             "/sdk/avdmanager", "create", "avd", "-n", "Trickster_Pixel",
