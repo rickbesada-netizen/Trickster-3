@@ -25,7 +25,7 @@ from .credentials import delete_proxy_password, get_proxy_password, set_proxy_pa
 from .launcher import launch_firefox, open_firefox
 from . import proxy_relay
 from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, start_emulator, stop_emulator
-from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, start_scheduler, update_job
+from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, start_scheduler, stop_scheduler, update_job
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .updater import UpdateError, available_update, download, open_installer
 from .version import BUILD_NUMBER, VERSION
