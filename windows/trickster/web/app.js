@@ -295,10 +295,16 @@ async function create() {
   const update = () => preset.replaceChildren(...(catalogue.presets[kind.value] || []).map(x => h('option', { value: x.label }, x.label)));
   kind.addEventListener('change', update); update();
   modal({ title: 'New profile', text: 'Choose a name and optionally start with a ready-made fingerprint configuration. Unsupported fingerprint properties remain native to Firefox.',
-    body: h('div', {}, field('Profile name', 'v', ''), h('h3', {}, 'Fingerprint preset'), h('label', { class: 'field' }, h('span', {}, 'Device type'), kind),
+    body: h('div', {}, field('Profile name', 'v', ''), field('How many', 'count', '1', { type: 'number', min: '1', max: '1000' }), h('p', { class: 'hint' }, 'More than 1 numbers them: "Shop" with 3 makes Shop 1, Shop 2 and Shop 3.'), field('Client (optional)', 'client', ''), field('Group (optional)', 'group', ''), h('h3', {}, 'Fingerprint preset'), h('label', { class: 'field' }, h('span', {}, 'Device type'), kind),
       h('label', { class: 'field' }, h('span', {}, 'Device / GPU preset'), preset), h('label', { class: 'field' }, h('span', {}, 'Locale and timezone'), locale)),
-    acts: [{ label: 'Cancel' }, { label: 'Create without preset', run: async m => { await call('create', { name: m.get('v') }); await refresh(); status('Profile created.', 'ok'); } },
-      { label: 'Create profile', main: true, run: async m => { await call('create', { name: m.get('v'), device_class: kind.value, preset_label: preset.value, locale_label: locale.value }); await refresh(); status('Profile created with fingerprint preset.', 'ok'); } }] });
+    acts: [{ label: 'Cancel' }, { label: 'Create without preset', run: async m => { try { await makeMany(m, {}); m.close(); } catch (e) { m.say(e.message); } } },
+      { label: 'Create profile', main: true, run: m => makeMany(m, { device_class: kind.value, preset_label: preset.value, locale_label: locale.value }) }] });
+}
+async function makeMany(m, preset) {
+  const count = Number(m.get('count') || 1);
+  m.say(count > 1 ? `Making ${count} profiles…` : '');
+  const made = await call('create_many', { name: m.get('v'), count, client: m.get('client'), group: m.get('group'), ...preset });
+  await refresh(); status(made === 1 ? 'Profile created.' : `${made} profiles created.`, 'ok');
 }
 async function fingerprintManager(targetIds = [...picked]) {
   let catalogue;

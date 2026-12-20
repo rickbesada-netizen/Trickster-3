@@ -222,6 +222,34 @@ class Api:
             store.save_profile(profile)
         return profile["id"]
 
+    def _do_create_many(self, name: str, count: int = 1, client: str = "", group: str = "", device_class: str = "", preset_label: str = "", locale_label: str = "Melbourne, AU") -> int:
+        """Makes several profiles at once: "Client" with 5 gives Client 1 ... Client 5."""
+        base = name.strip()
+        if not base:
+            raise Problem("Give the profiles a name.")
+        try:
+            count = int(count)
+        except (TypeError, ValueError):
+            raise Problem("How many profiles? Type a number from 1 to 1000.")
+        if not 1 <= count <= 1000:
+            raise Problem("Make between 1 and 1000 profiles at a time.")
+        made = 0
+        for n in range(1, count + 1):
+            if self._leaving:
+                break
+            profile = store.create_profile(base if count == 1 else f"{base} {n}")
+            if client.strip():
+                profile["client"] = client.strip()[:80]
+            if group.strip():
+                profile["group"] = group.strip()[:80]
+            if device_class and preset_label:
+                fingerprints.apply_device_preset(profile, self._platform, device_class, preset_label, locale_label)
+            store.save_profile(profile)
+            made += 1
+            self._progress = f"Making profiles: {made:,} of {count:,}"
+        self._progress = ""
+        return made
+
     def _do_temporary(self) -> None:
         profile = store.create_profile("Temporary private profile")
         profile["settings"].update(temporary=True, private_browsing=True)
