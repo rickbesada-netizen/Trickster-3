@@ -26,6 +26,7 @@ from .launcher import launch_firefox, open_firefox
 from . import proxy_relay
 from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, start_emulator, stop_emulator
 from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, start_scheduler, stop_scheduler, update_job
+from .site_automation import delete_plan as delete_site_plan, list_plans as list_site_plans, save_plan as save_site_plan
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .updater import UpdateError, available_update, download, open_installer
 from .version import BUILD_NUMBER, VERSION
@@ -674,6 +675,17 @@ class Api:
     def _do_emulator_delete(self, name: str) -> str:
         delete_emulator(name)
         return f"Deleted Android emulator {name}."
+
+    def _do_site_qa_list(self) -> list[dict[str, Any]]:
+        return list_site_plans()
+
+    def _do_site_qa_save(self, plan: dict[str, Any], id: str = "") -> dict[str, Any]:
+        if not isinstance(plan, dict):
+            raise Problem("A website QA plan is required.")
+        return save_site_plan(plan, id or None)
+
+    def _do_site_qa_delete(self, id: str) -> None:
+        delete_site_plan(id)
 
     def _do_scrape_add(self, name: str, url: str, interval_minutes: int = 60, keywords: str = "") -> dict[str, Any]:
         terms = [part.strip() for part in keywords.split(",") if part.strip()]
