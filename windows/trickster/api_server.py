@@ -12,6 +12,7 @@ import keyring
 from .launcher import open_firefox
 from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
 from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, update_job
+from .site_automation import delete_plan as delete_site_plan, list_plans as list_site_plans, save_plan as save_site_plan
 from .profiles import create_profile, delete_profile, duplicate_profile, list_profiles, load_profile
 
 SERVICE = "Trickster3.Automation"
@@ -111,6 +112,8 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                 self.send_json(200, {"devices": rows, "error": error}); return
             if path == "scraper/jobs":
                 self.send_json(200, list_jobs()); return
+            if path == "site-qa/plans":
+                self.send_json(200, list_site_plans()); return
             if path.startswith("scraper/jobs/") and path.endswith("/result"):
                 job_id = path.split("/")[2]
                 self.send_json(200, latest_result(job_id) or {}); return
@@ -165,6 +168,13 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
                 if path == "profiles":
                     p = create_profile(str(data.get("name", "")))
                     self.send_json(201, {"id": p["id"], "name": p["name"]}); return
+                if path == "site-qa/plans":
+                    plan = save_site_plan(data)
+                    self.send_json(201, plan); return
+                if path.startswith("site-qa/plans/") and path.endswith("/save"):
+                    plan_id = path.split("/")[2]
+                    plan = save_site_plan(data, plan_id)
+                    self.send_json(200, plan); return
                 if path == "scraper/jobs":
                     terms = data.get("keywords", [])
                     if isinstance(terms, str): terms = [part.strip() for part in terms.split(",") if part.strip()]
@@ -203,6 +213,14 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
             if not self.authorized():
                 self.send_json(401, {"error": "Bearer token required"}); return
             path = urlparse(self.path).path.strip("/")
+            if path.startswith("site-qa/plans/"):
+                plan_id = path.split("/", 2)[2]
+                try:
+                    delete_site_plan(plan_id)
+                    self.send_json(200, {"deleted": plan_id})
+                except KeyError:
+                    self.send_json(404, {"error": "Site QA plan not found"})
+                return
             if path.startswith("scraper/jobs/"):
                 job_id = path.split("/", 2)[2]
                 try:

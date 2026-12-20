@@ -112,7 +112,7 @@ function side() {
   $('side').replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
     h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
-    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Android Emulator', false, androidHub), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet & Scheduler', false, fleetHub),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Android Emulator', false, androidHub), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet & Scheduler', false, fleetHub), item('Site QA Automation', false, siteAutomation),
     h('div', { class: 'label' }, 'Groups'),
     item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
     ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
@@ -164,6 +164,49 @@ function androidHub() {
     timer = setTimeout(draw, job.running ? 1500 : 5000);
   }
   draw();
+}
+// ---- generic website QA plan manager ----
+async function siteAutomation() {
+  const body = h('div'), note = h('p', { class: 'note' }, 'Loading saved website QA plans…');
+  const m = modal({ title: 'Site QA Automation', big: true,
+    text: 'Create reusable smoke-test plans for websites you own or are authorised to test. These plans check page readiness and expected content; they do not generate engagement or public view counts.',
+    body: h('div', {}, note, body),
+    acts: [{ label: 'Refresh', run: async () => { await draw(); return false; } }, { label: 'Close', main: true, run: () => {} }] });
+  async function draw() {
+    try {
+      const plans = await call('site_qa_list');
+      note.textContent = plans.length ? plans.length + ' saved QA plan(s).' : 'No website QA plans saved yet.';
+      body.replaceChildren(...plans.map(p => h('div', { class: 'fleet-row' },
+        h('div', {}, h('b', {}, p.name), h('div', { class: 'tiny' }, p.start_url),
+          h('span', { class: 'tiny' }, (p.steps || []).length + ' test step(s) · ' + (p.enabled ? 'Enabled' : 'Disabled'))),
+        h('button', { class: 'btn small', onclick: () => edit(p) }, 'Edit'),
+        h('button', { class: 'btn small', onclick: () => confirmBox('Delete QA plan?', 'Delete ' + p.name + '?', 'Delete', async () => { await call('site_qa_delete', { id: p.id }); await draw(); }, true) }, 'Delete'))),
+        h('div', { class: 'acts' }, h('button', { class: 'btn primary', onclick: () => edit(null) }, '+ New website QA plan')));
+    } catch (e) { note.textContent = e.message; }
+  }
+  function edit(plan) {
+    const sample = JSON.stringify(plan?.steps || [
+      { kind: 'wait_for_selector', selector: 'main', timeout_seconds: 10 },
+      { kind: 'assert_text', text: 'Welcome' }
+    ], null, 2);
+    const name = field('Plan name', 'name', plan?.name || '');
+    const url = field('Start URL', 'url', plan?.start_url || '', { placeholder: 'https://your-site.example/' });
+    const steps = h('textarea', { class: 'input', name: 'steps', rows: 9, spellcheck: 'false', style: 'width:100%;font-family:monospace;resize:vertical' }, sample);
+    const allowed = h('textarea', { class: 'input', name: 'origins', rows: 2, spellcheck: 'false', style: 'width:100%;resize:vertical' }, (plan?.allowed_origins || []).join('\n'));
+    modal({ title: plan ? 'Edit website QA plan' : 'New website QA plan', big: true,
+      text: 'Allowed origins are exact website origins (scheme + host + optional port). Navigation steps outside them are rejected. Steps are JSON objects.',
+      body: h('div', {}, name, url, h('label', { class: 'field' }, h('span', {}, 'Allowed origins (one per line; blank uses the start URL origin)'), allowed),
+        h('label', { class: 'field' }, h('span', {}, 'QA steps (JSON array)'), steps)),
+      acts: [{ label: 'Cancel' }, { label: 'Save plan', main: true, run: async x => {
+        let parsed;
+        try { parsed = JSON.parse(steps.value); } catch (_) { throw new Error('QA steps must be valid JSON.'); }
+        if (!Array.isArray(parsed)) throw new Error('QA steps must be a JSON array.');
+        const origins = allowed.value.split(/\r?\n/).map(v => v.trim()).filter(Boolean);
+        await call('site_qa_save', { id: plan?.id || '', plan: { name: x.get('name'), start_url: x.get('url'), allowed_origins: origins.length ? origins : [x.get('url')], steps: parsed } });
+        await draw(); status('Website QA plan saved.', 'ok');
+      } }] });
+  }
+  await draw();
 }
 // ---- device fleet, Android virtual devices and scheduled website research ----
 async function fleetHub() {
