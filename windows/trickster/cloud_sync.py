@@ -11,10 +11,12 @@ from typing import Any, Callable
 
 import keyring
 
+from . import netfix
 from .credentials import delete_proxy_password, set_proxy_password
 from .profiles import PROFILE_ROOT, create_profile, list_profiles, load_profile, save_profile
 
 SERVICE = "Trickster3.Cloud"
+netfix.install()
 CONFIG = json.loads(files("trickster").joinpath("cloud_config.json").read_text(encoding="utf-8"))
 
 
@@ -76,7 +78,7 @@ class CloudSync:
             headers.update(extra_headers)
         request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=20) as response:
                 raw = response.read().decode("utf-8")
                 return json.loads(raw) if raw else None
         except urllib.error.HTTPError as exc:
@@ -88,7 +90,7 @@ class CloudSync:
                 message = body[:300]
             raise CloudSyncError(f"Cloud request failed ({exc.code}): {message or 'Unknown error'}") from exc
         except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
-            raise CloudSyncError("Couldn't reach your Trickster account. Check your internet connection and try again.") from exc
+            raise CloudSyncError("Couldn't reach your Trickster account (" + (str(getattr(exc, 'reason', '') or exc) or type(exc).__name__) + "). Check your internet connection, or whether StrictBlocker or a firewall is blocking Trickster 3, and try again.") from exc
 
     def sign_in(self, email: str, password: str) -> None:
         session = self._request("/auth/v1/token?grant_type=password", {"email": email, "password": password})

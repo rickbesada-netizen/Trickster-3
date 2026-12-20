@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from . import android_emulator, appearance, guard, profiles as store, taskbar, fingerprints
+from . import android_emulator, appearance, guard, netfix, profiles as store, taskbar, fingerprints
 from .api_server import start_api_server
 from .backups import create_backup, restore_backup
 from .cloud_sync import CloudSync
@@ -29,6 +29,8 @@ from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .updater import UpdateError, available_update, download, open_installer
 from .version import BUILD_NUMBER, VERSION
+
+netfix.install()
 
 WEB = Path(__file__).with_name("web")
 QUIET_DAYS = 14
