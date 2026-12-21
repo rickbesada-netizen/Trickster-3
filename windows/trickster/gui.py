@@ -7,7 +7,8 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import appearance, guard
+from . import appearance, guard, trickline_ui
+from .trickline_link import pretty_number
 from .backups import create_backup, restore_backup
 from .api_server import start_api_server
 from .cloud_sync import CloudSync
@@ -87,9 +88,9 @@ class TricksterWindow:
             self._columns = 0
             view = self.canvas
         else:
-            columns = ("group",) if self.layout == "compact" else ("group", "proxy", "fingerprint", "updated")
+            columns = ("group", "phone") if self.layout == "compact" else ("group", "phone", "proxy", "fingerprint", "updated")
             self.tree = ttk.Treeview(self.body, columns=columns, show="tree headings", selectmode="browse")
-            for key, title, width in (("#0", "Profile", 190), ("group", "Group", 90), ("proxy", "Proxy", 232), ("fingerprint", "Device", 170), ("updated", "Last updated", 140)):
+            for key, title, width in (("#0", "Profile", 190), ("group", "Group", 90), ("phone", "Phone", 120), ("proxy", "Proxy", 200), ("fingerprint", "Device", 170), ("updated", "Last updated", 140)):
                 if key == "#0" or key in columns:
                     self.tree.heading(key, text=title, anchor="w"); self.tree.column(key, width=width, minwidth=80, anchor="w")
             self.tree.tag_configure("odd", background=c["panel"])
@@ -103,7 +104,7 @@ class TricksterWindow:
 
         actions = ttk.Frame(main); actions.grid(row=3, column=0, sticky="ew", pady=(12, 6))
         ttk.Button(actions, text="Open in Firefox", style="Primary.TButton", command=self.launch).pack(side="left")
-        for label, command in (("Proxy", self.proxy), ("Fingerprint", self.fingerprint), ("Rename", self.rename), ("Group", self.group), ("Duplicate", self.duplicate)):
+        for label, command in (("Proxy", self.proxy), ("Phone", self.phone), ("Fingerprint", self.fingerprint), ("Rename", self.rename), ("Group", self.group), ("Duplicate", self.duplicate)):
             ttk.Button(actions, text=label, command=command).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="Randomise all profiles", command=self.randomise_all_fingerprints).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="More", command=self._more).pack(side="left", padx=(8, 0))
@@ -158,6 +159,8 @@ class TricksterWindow:
             item(f"All {len(names)} groups…", pick)
         section("Cloud sync")
         item("Sync profiles", self.cloud_sync); item("Sign in", self.cloud_sign_in); item("Sign out", self.cloud_sign_out)
+        section("TrickLine")
+        item("Texts and codes", lambda: trickline_ui.open_inbox(self)); item("Connect TrickLine", lambda: trickline_ui.open_settings(self))
         section("Fleet")
         item("Fleet manager", self.fleet_manager)
         item("Scraper scheduler", self.scraper_scheduler)
@@ -206,7 +209,7 @@ class TricksterWindow:
     def _draw(self) -> None:
         words = self.query.get().strip().casefold()
         shown = [p for p in self.profiles if (self.group_filter is None or (p.get("group") or "General") == self.group_filter)
-                 and (not words or words in f"{p['name']} {p.get('group', '')} {p.get('client', '')}".casefold())]
+                 and (not words or words in f"{p['name']} {p.get('group', '')} {p.get('client', '')} {p.get('phone_number', '')} {pretty_number(p.get('phone_number', '')).replace(' ', '')}".casefold())]
         self.heading.configure(text=self.group_filter or "All profiles")
         # A profile you can't see must never be the one a button acts on.
         if self.selected_id not in {p["id"] for p in shown}: self.selected_id = None
@@ -215,7 +218,8 @@ class TricksterWindow:
         self.tree.delete(*self.tree.get_children())
         for i, profile in enumerate(shown):
             fp = profile.get("platform_fingerprints", {}).get(self.platform, {}).get("fingerprint") or profile.get("fingerprint", {})
-            values = (profile.get("group", "General"),) if self.layout == "compact" else (profile.get("group", "General"), self._proxy_text(profile),
+            phone = pretty_number(profile["phone_number"]) if profile.get("phone_number") else "—"
+            values = (profile.get("group", "General"), phone) if self.layout == "compact" else (profile.get("group", "General"), phone, self._proxy_text(profile),
                 fp.get("device_model") or "Native Firefox identity", str(profile.get("updated_at", "")).replace("T", " ")[:16])
             self.tree.insert("", "end", iid=profile["id"], text="  " + profile["name"], values=values, tags=("odd",) if i % 2 else ())
         if self.selected_id: self.tree.selection_set(self.selected_id); self.tree.see(self.selected_id)
@@ -239,6 +243,8 @@ class TricksterWindow:
             label(profile["name"], c["text"], (appearance.FONT, 11, "bold")).pack(fill="x")
             label(profile.get("group") or "General", c["accent"], (appearance.FONT, 9)).pack(fill="x", pady=(2, 8))
             label(self._proxy_text(profile), c["muted"], (appearance.FONT, 9)).pack(fill="x")
+            if profile.get("phone_number"):
+                label("📱 " + pretty_number(profile["phone_number"]), c["text"], (appearance.FONT, 9)).pack(fill="x")
             label("Updated " + str(profile.get("updated_at", ""))[:10], c["muted"], (appearance.FONT, 9)).pack(fill="x")
             for widget in (card, *card.winfo_children()):
                 widget.bind("<Button-1>", lambda _e, x=pid: self._pick_card(x)); widget.bind("<Double-1>", lambda _e, x=pid: (self._pick_card(x), self.launch()))
@@ -529,6 +535,10 @@ class TricksterWindow:
             dialog.destroy(); self.refresh()
         ttk.Button(frame, text="Remove proxy", command=remove_proxy).grid(row=7, column=0, sticky="w")
         frame.columnconfigure(1, weight=1)
+
+    def phone(self) -> None:
+        profile = self._profile()
+        if profile: trickline_ui.open_phone(self, profile)
 
     def export(self) -> None:
         profile = self._profile()

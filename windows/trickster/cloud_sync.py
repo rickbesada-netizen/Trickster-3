@@ -214,6 +214,8 @@ class CloudSync:
             profile["name"] = remote_name[:120]
             profile["group"] = str(config.get("group") or "General")[:80]
             profile["client"] = str(config.get("client") or "")
+            if "phone_number" in config:   # the TrickLine number linked to it in Trickster 2
+                profile["phone_number"] = str(config.get("phone_number") or "")[:20]
             start_url = str(config.get("start_url") or "")
             profile["start_url"] = start_url if start_url.startswith(("http://", "https://")) else ""
             profile["cloud_id"] = remote_name
