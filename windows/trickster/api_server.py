@@ -140,6 +140,18 @@ def start_api_server(port: int = 8765) -> tuple[ThreadingHTTPServer, str]:
         def do_POST(self):
             if not self.authorized():
                 self.send_json(401, {"error": "Bearer token required"}); return
+            path = urlparse(self.path).path.strip("/")
+            if path.startswith("api/v2/"):   # Trickster-2-style routes, for Clip Engine
+                try:
+                    from . import clip_bridge
+                    self.send_json(200, {"error": {"code": 0}, "data": clip_bridge.handle(path[7:], self.body())})
+                except LookupError:
+                    self.send_json(404, {"error": {"code": 404, "message": "Unknown endpoint"}})
+                except FileNotFoundError:
+                    self.send_json(200, {"error": {"code": 1404, "message": "No Trickster 3 profile with that ID"}})
+                except Exception as exc:  # noqa: BLE001
+                    self.send_json(200, {"error": {"code": 1000, "message": str(exc)[:300]}})
+                return
             try:
                 data = self.body()
                 path = urlparse(self.path).path.strip("/")

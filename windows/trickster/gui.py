@@ -52,6 +52,7 @@ class TricksterWindow:
         self._build()
         start_scheduler()
         guard.on_closed = lambda name, reason: self.root.after(0, lambda: self._filter_closed(name, reason))
+        self.root.after(800, self._api_autostart)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh()
         threading.Thread(target=self._check_updates_quietly, daemon=True).start()
@@ -967,20 +968,45 @@ class TricksterWindow:
         ttk.Button(actions, text="Close", command=window.destroy).pack(side="right")
         refresh()
 
+    @staticmethod
+    def _api_flag():
+        from .profiles import PROFILE_ROOT
+        return PROFILE_ROOT.parent / "automation_api_on"
+
+    def _api_autostart(self) -> None:
+        """Turns the API back on at start-up if it was on last time (Clip Engine relies on it)."""
+        if self.api_server is not None or not self._api_flag().exists():
+            return
+        try:
+            self.api_server, _ = start_api_server()
+            self.status.set("Local automation API running on 127.0.0.1:8765")
+        except Exception as exc:  # noqa: BLE001
+            self.status.set(f"Automation API couldn't start: {exc}")
+
     def automation_api(self) -> None:
         if self.api_server is not None:
             self.api_server.shutdown()
             self.api_server.server_close()
             self.api_server = None
+            try: self._api_flag().unlink()
+            except OSError: pass
             self.status.set("Local automation API stopped.")
             return
         try:
             self.api_server, token = start_api_server()
+            try:
+                self._api_flag().parent.mkdir(parents=True, exist_ok=True); self._api_flag().write_text("1", encoding="utf-8")
+            except OSError: pass
+            try:
+                self.root.clipboard_clear(); self.root.clipboard_append(token)
+            except Exception: pass  # noqa: BLE001
             messagebox.showinfo(
                 "Trickster 3 local automation API",
-                "API started on http://127.0.0.1:8765\\n\\n"
-                "Authorization: Bearer " + token + "\\n\\n"
-                "This API accepts connections only from this computer. Keep the token private.",
+                "API started on http://127.0.0.1:8765 and it will start by itself next time.\n\n"
+                "The token is copied: paste it into Clip Engine (Settings > Trickster 3).\n\n"
+                "Authorization: Bearer " + token + "\n\n"
+                "This API accepts connections only from this computer. Keep the token private. "
+                "Press Automation API again to stop it.",
                 parent=self.root,
             )
             self.status.set("Local automation API running on 127.0.0.1:8765")

@@ -138,3 +138,46 @@ class LocalApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClipEngineBridgeTests(LocalApiTests):
+    def test_v2_ping_list_and_logins(self):
+        import sqlite3
+        from trickster.profiles import create_profile, profile_path
+        p = create_profile("Bridge one")
+        d = profile_path(p["id"]) / "firefox-data"; d.mkdir(parents=True)
+        con = sqlite3.connect(str(d / "cookies.sqlite"))
+        con.execute("create table moz_cookies(host text, name text, expiry integer)")
+        con.executemany("insert into moz_cookies values(?,?,?)", [(".google.com", "SID", int(time.time()) + 999),
+                                                                   (".instagram.com", "sessionid", int(time.time()) - 9)])
+        con.commit(); con.close()
+        create_profile("Bridge two")
+        st, body = self.request("/api/v2/ping", "POST", {}, self.token)
+        self.assertEqual((st, body["error"]["code"], body["data"]["profiles"]), (200, 0, 2))
+        st, body = self.request("/api/v2/profile-logins", "POST", {}, self.token)
+        rows = {r["name"]: r for r in body["data"]["list"]}
+        self.assertEqual(rows["Bridge one"]["logins"]["youtube"], "logged_in")
+        self.assertEqual(rows["Bridge one"]["logins"]["instagram"], "logged_out")
+        self.assertEqual(rows["Bridge two"]["logins"]["youtube"], "unknown")
+        self.assertEqual(rows["Bridge one"]["no"], p["id"])
+
+    def test_v2_errors(self):
+        st, body = self.request("/api/v2/nope", "POST", {}, self.token)
+        self.assertEqual(st, 404)
+        st, body = self.request("/api/v2/profile-open", "POST", {"profile_id": "missing1"}, self.token)
+        self.assertEqual(body["error"]["code"], 1404)
+        st, body = self.request("/api/v2/profile-close", "POST", {"profile_id": "x"}, self.token)
+        self.assertEqual(body["data"]["closed"], False)
+        st, body = self.request("/api/v2/ping", "POST", {})
+        self.assertEqual(st, 401)
+
+    def test_v2_open_passes_the_page(self):
+        from trickster.profiles import create_profile
+        p = create_profile("Opener")
+        seen = {}
+        class Proc: pid = 42
+        def fake(profile, *a, **k):
+            seen.update(profile); return Proc()
+        with patch("trickster.clip_bridge.open_firefox", fake):
+            st, body = self.request("/api/v2/profile-open", "POST", {"profile_id": p["id"], "url": "https://accounts.google.com/x"}, self.token)
+        self.assertEqual((body["error"]["code"], body["data"]["pid"], seen["start_url"]), (0, 42, "https://accounts.google.com/x"))
