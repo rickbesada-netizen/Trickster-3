@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -105,11 +106,125 @@ class CloudSync:
         self._keep_session(session)
         self._set("email", email)
         self._set("org", memberships[0]["org_id"])
+        self._set("user", user_id)
 
     def sign_out(self) -> None:
         self._access = None
-        for key in ("access", "refresh", "email", "org"):
+        for key in ("access", "refresh", "email", "org", "user"):
             self._delete(key)
+
+    # ---- writing to the account: My Computers and Team (same tables as Trickster 2) ----
+    def _send(self, path: str, payload: Any = None, method: str = "POST", prefer: str | None = None) -> Any:
+        headers = {"Prefer": prefer} if prefer else None
+        try:
+            return self._request(path, payload, token=self._token(), method=method, extra_headers=headers)
+        except CloudSyncError as exc:
+            if not str(exc).startswith("Cloud request failed (401)"):
+                raise
+        return self._request(path, payload, token=self._refresh(), method=method, extra_headers=headers)
+
+    def org(self) -> str:
+        org = self._get("org")
+        if not org:
+            raise CloudSyncError("Sign in to your Trickster account first.")
+        return org
+
+    def user_id(self) -> str:
+        user = self._get("user")
+        if not user:
+            user = self._call("/auth/v1/user")["id"]
+            self._set("user", user)
+        return user
+
+    # computers
+    def report_device(self, device_id: str, name: str, open_profiles: list[str], version: str) -> None:
+        self._send("/rest/v1/devices?on_conflict=org_id,device_id",
+                   {"org_id": self.org(), "device_id": device_id, "name": name, "open_profiles": open_profiles,
+                    "jobs_running": 0, "app_version": version},
+                   prefer="resolution=merge-duplicates,return=minimal")
+
+    def claim_commands(self, device_id: str) -> list[dict[str, Any]]:
+        return self._send("/rest/v1/rpc/claim_commands", {"p_device": device_id}) or []
+
+    def finish_command(self, command_id: str, ok: bool, message: str) -> None:
+        self._send("/rest/v1/device_commands?id=eq." + urllib.parse.quote(command_id),
+                   {"status": "done" if ok else "failed", "result": {"message": message},
+                    "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+                   method="PATCH", prefer="return=minimal")
+
+    def list_devices(self) -> list[dict[str, Any]]:
+        try:
+            return self._send("/rest/v1/rpc/list_devices_status", {}) or []
+        except CloudSyncError:
+            return self._call("/rest/v1/devices?select=*&order=name.asc") or []
+
+    def add_command(self, device_id: str, command: str, profile_id: str | None = None, args: dict[str, Any] | None = None) -> None:
+        row: dict[str, Any] = {"org_id": self.org(), "device_id": device_id, "command": command}
+        if profile_id:
+            row["profile_id"] = profile_id
+        if args:
+            row["args"] = args
+        self._send("/rest/v1/device_commands", row, prefer="return=minimal")
+
+    def recent_commands(self, limit: int = 15) -> list[dict[str, Any]]:
+        return self._call(f"/rest/v1/device_commands?select=*&order=created_at.desc&limit={int(limit)}") or []
+
+    def remove_device(self, device_id: str) -> None:
+        self._send("/rest/v1/devices?org_id=eq." + urllib.parse.quote(self.org()) + "&device_id=eq." + urllib.parse.quote(device_id),
+                   method="DELETE", prefer="return=minimal")
+
+    # team
+    def members(self) -> list[dict[str, Any]]:
+        org, me = self.org(), self.user_id()
+        rows = self._call("/rest/v1/memberships?select=user_id,role&org_id=eq." + urllib.parse.quote(org)) or []
+        ids = [r["user_id"] for r in rows]
+        emails: dict[str, str] = {}
+        if ids:
+            for d in self._call("/rest/v1/user_directory?select=id,email&id=in.(" + ",".join(ids) + ")") or []:
+                emails[d["id"]] = d.get("email") or ""
+        return [{"user_id": r["user_id"], "email": emails.get(r["user_id"]) or "(unknown)", "role": r.get("role") or "staff",
+                 "you": r["user_id"] == me} for r in rows]
+
+    def my_role(self) -> str:
+        me = self.user_id()
+        rows = self._call("/rest/v1/memberships?select=role&user_id=eq." + urllib.parse.quote(me) + "&org_id=eq." + urllib.parse.quote(self.org()) + "&limit=1") or []
+        return rows[0]["role"] if rows else "staff"
+
+    def invites(self) -> list[dict[str, Any]]:
+        return self._call("/rest/v1/invites?select=id,code,role,created_at,expires_at,used_by&org_id=eq."
+                          + urllib.parse.quote(self.org()) + "&used_by=is.null&order=created_at.desc") or []
+
+    def create_invite(self, role: str) -> str:
+        if role not in ("admin", "staff"):
+            raise CloudSyncError("Choose admin or staff.")
+        import secrets
+        code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(8))
+        expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 7 * 86400))
+        self._send("/rest/v1/invites", {"org_id": self.org(), "code": code, "role": role, "created_by": self.user_id(),
+                                        "expires_at": expires}, prefer="return=minimal")
+        return code
+
+    def delete_invite(self, invite_id: str) -> None:
+        self._send("/rest/v1/invites?id=eq." + urllib.parse.quote(invite_id), method="DELETE", prefer="return=minimal")
+
+    def set_role(self, user: str, role: str) -> None:
+        if role not in ("admin", "staff"):
+            raise CloudSyncError("Choose admin or staff.")
+        self._send("/rest/v1/memberships?org_id=eq." + urllib.parse.quote(self.org()) + "&user_id=eq." + urllib.parse.quote(user),
+                   {"role": role}, method="PATCH", prefer="return=minimal")
+
+    def remove_member(self, user: str) -> None:
+        self._send("/rest/v1/memberships?org_id=eq." + urllib.parse.quote(self.org()) + "&user_id=eq." + urllib.parse.quote(user),
+                   method="DELETE", prefer="return=minimal")
+
+    def join_team(self, code: str) -> str:
+        result = self._send("/rest/v1/rpc/redeem_invite", {"invite_code": code.strip().upper()}) or {}
+        if not result.get("ok"):
+            raise CloudSyncError(result.get("message") or "That code didn't work.")
+        rows = self._call("/rest/v1/memberships?select=org_id&user_id=eq." + urllib.parse.quote(self.user_id()) + "&limit=1") or []
+        if rows:
+            self._set("org", rows[0]["org_id"])
+        return result.get("message") or "Joined the team."
 
     def _token(self) -> str:
         token = self._access or self._get("access")

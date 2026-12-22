@@ -112,7 +112,7 @@ function side() {
   $('side').replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
     h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
-    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Android Emulator', false, androidHub), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet & Scheduler', false, fleetHub),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Android Emulator', false, androidHub), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet & Scheduler', false, fleetHub), item('My Computers', false, computersHub), item('Team', false, teamHub),
     h('div', { class: 'label' }, 'Groups'),
     item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
     ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
@@ -162,6 +162,71 @@ function androidHub() {
            h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Delete phone?', `Delete ${ph.name}? Its apps, sign-ins and files are removed for good.`, 'Delete', () => act(() => call('android_delete', { name: ph.name })), true) }, 'Delete')])));
     clearTimeout(timer);
     timer = setTimeout(draw, job.running ? 1500 : 5000);
+  }
+  draw();
+}
+// ---- My Computers: see and control your other computers (shared with Trickster 2 and the phone app) ----
+function computersHub() {
+  const list = h('div', { class: 'fleet-rows' }), log = h('div', { class: 'fleet-rows' }), say = h('p', { class: 'note' }, 'Loading…');
+  const who = h('input', { class: 'input', type: 'text', placeholder: 'Profile name or NO., e.g. 14' });
+  const m = modal({ title: 'My Computers', big: true,
+    text: 'Every computer signed in to your Trickster account, with Trickster 2 or 3. Open or close profiles on any of them from here. They show as online while Trickster is running.',
+    body: h('div', {}, say, list, h('h3', {}, 'Recent'), log),
+    acts: [{ label: 'Rename this computer', run: () => { ask('Rename this computer', 'Name', current, async v => { await call('computer_rename', { name: v }); draw(); }); return false; } },
+      { label: 'Refresh', run: () => { draw(); return false; } }, { label: 'Close', main: true, run: () => {} }] });
+  let current = '', timer = null;
+  const ago = s => s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago';
+  async function send(d, command) {
+    if (command !== 'close_all' && !who.value.trim()) { say.textContent = 'Type the profile name or NO. first.'; who.focus(); return; }
+    try {
+      const r = await call('computer_send', { devices: [d.device_id], command, profile: who.value });
+      say.textContent = r.sent.length ? `Sent to ${r.sent.join(', ')}.` : `Not sent: ${r.skipped.join(', ')}.`;
+    } catch (e) { say.textContent = e.message; }
+    setTimeout(draw, 2500);
+  }
+  async function draw() {
+    if (!m.box.isConnected) { clearTimeout(timer); return; }
+    let s;
+    try { s = await call('computers'); } catch (e) { say.textContent = e.message; return; }
+    current = s.name;
+    say.textContent = s.error || (s.devices.length ? '' : 'No computers yet. Open Trickster on another computer and sign in.');
+    list.replaceChildren(h('label', { class: 'field' }, h('span', {}, 'Profile'), who),
+      ...s.devices.map(d => h('div', { class: 'fleet-row' },
+        h('div', {}, h('b', {}, (d.online ? '🟢 ' : '⚪ ') + d.name + (d.this ? ' (this one)' : '')),
+          h('div', { class: 'tiny' }, (d.online ? 'Online' : 'Offline, last seen ' + ago(d.seconds_ago)) + (d.open_profiles.length ? ' · open: ' + d.open_profiles.slice(0, 6).join(', ') + (d.open_profiles.length > 6 ? '…' : '') : ''))),
+        d.online ? [h('button', { type: 'button', class: 'btn primary small', onclick: () => send(d, 'open') }, 'Open'),
+                    h('button', { type: 'button', class: 'btn small', onclick: () => send(d, 'close') }, 'Close'),
+                    h('button', { type: 'button', class: 'btn small', onclick: () => send(d, 'close_all') }, 'Close all')]
+          : !d.this && h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Remove computer?', `Take ${d.name} off the list? It comes back by itself if Trickster runs on it again.`, 'Remove', async () => { await call('computer_remove', { device: d.device_id }); draw(); }, true) }, 'Remove'))));
+    log.replaceChildren(...(s.activity.length ? s.activity.map(a => h('div', { class: 'fleet-row' },
+      h('div', {}, h('b', {}, a.what + ' → ' + a.device), h('div', { class: 'tiny' }, (a.when || '').replace('T', ' ').slice(0, 16) + ' · ' + a.status + (a.note ? ' · ' + a.note : ''))))) : [h('p', { class: 'tiny' }, 'Nothing sent yet.')]));
+    clearTimeout(timer); timer = setTimeout(draw, 8000);
+  }
+  draw();
+}
+// ---- Team: members and invite codes (same team as Trickster 2 and the phone app) ----
+function teamHub() {
+  const body = h('div'), say = h('p', { class: 'note' }, 'Loading…');
+  const m = modal({ title: 'Team', big: true, text: 'Everyone in your Trickster account. Owners and admins can invite people and change roles; staff can use the profiles.',
+    body: h('div', {}, say, body),
+    acts: [{ label: 'Join a team', run: () => { ask('Join a team', 'Invite code', '', async v => { status(await call('team_join', { code: v }), 'ok'); draw(); }, 'Joining moves this account into that team, and its profiles become the ones you see.'); return false; } },
+      { label: 'Close', main: true, run: () => {} }] });
+  const act = async work => { try { await work(); } catch (e) { say.textContent = e.message; } draw(); };
+  async function draw() {
+    let s;
+    try { s = await call('team'); } catch (e) { say.textContent = e.message; return; }
+    say.textContent = '';
+    const boss = s.role === 'owner' || s.role === 'admin';
+    const members = s.members.map(x => h('div', { class: 'fleet-row' },
+      h('div', {}, h('b', {}, x.email + (x.you ? ' (you)' : '')), h('div', { class: 'tiny' }, x.role)),
+      boss && !x.you && x.role !== 'owner' && [
+        h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('team_role', { user: x.user_id, role: x.role === 'admin' ? 'staff' : 'admin' })) }, x.role === 'admin' ? 'Make staff' : 'Make admin'),
+        h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Remove member?', `Remove ${x.email} from the team? They lose access to the profiles.`, 'Remove', () => act(() => call('team_remove', { user: x.user_id })), true) }, 'Remove')]));
+    const invite = role => act(async () => { const code = await call('team_invite', { role }); modal({ title: 'Invite code', text: `Send them this code. In Trickster 3 they open Team → Join a team; in Trickster 2, Members & Invites. It works once and expires in 7 days.`, body: h('p', { class: 'code-big' }, code), acts: [{ label: 'Copy', run: () => { navigator.clipboard?.writeText(code); return false; } }, { label: 'Done', main: true, run: () => {} }] }); });
+    body.replaceChildren(h('h3', {}, 'Members'), h('div', { class: 'fleet-rows' }, members),
+      ...(boss ? [h('h3', {}, 'Invites'),
+        h('div', { class: 'acts', style: 'justify-content:flex-start' }, h('button', { type: 'button', class: 'btn primary small', onclick: () => invite('staff') }, '+ Invite staff'), h('button', { type: 'button', class: 'btn small', onclick: () => invite('admin') }, '+ Invite admin')),
+        h('div', { class: 'fleet-rows' }, s.invites.length ? s.invites.map(i => h('div', { class: 'fleet-row' }, h('b', {}, i.code), h('span', {}, i.role), h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('team_invite_delete', { id: i.id })) }, 'Cancel'))) : [h('p', { class: 'tiny' }, 'No unused invites.')])] : []));
   }
   draw();
 }

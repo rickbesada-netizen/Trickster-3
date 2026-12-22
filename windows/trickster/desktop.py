@@ -21,6 +21,7 @@ from . import android_emulator, appearance, guard, netfix, profiles as store, ta
 from .api_server import start_api_server
 from .backups import create_backup, restore_backup
 from .cloud_sync import CloudSync
+from .devices import Agent
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .launcher import launch_firefox, open_firefox
 from . import proxy_relay
@@ -90,6 +91,14 @@ class Api:
         start_scheduler()
         guard.on_closed = lambda name, reason: self._say(
             f"{name} was closed because {reason}. Open it again to carry on. The filter will be back on.", "filter")
+        self._agent = Agent(self._cloud, _Host(self), VERSION, self._cloud_on)
+        self._agent.start()
+
+    def _cloud_on(self) -> bool:
+        try:
+            return self._cloud.signed_in()
+        except Exception:
+            return False
 
     def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         self._used.add(str(name))
@@ -726,6 +735,55 @@ class Api:
         command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).parents[1] / "run_gui.py")]
         subprocess.Popen([*command, "--classic"], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
 
+    # ---- My Computers ----
+    def _do_computers(self) -> dict[str, Any]:
+        if not self._cloud_on():
+            raise Problem("Sign in to your Trickster account (Cloud sync, bottom left) to see your computers.")
+        return {"devices": self._agent.devices(), "activity": self._agent.activity(), "this": self._agent.device_id,
+                "name": self._agent.name, "error": self._agent.last_error}
+
+    def _do_computer_send(self, devices: list[str], command: str, profile: str = "") -> dict[str, Any]:
+        try:
+            return self._agent.send(list(devices or []), command, profile)
+        except ValueError as exc:
+            raise Problem(str(exc)) from exc
+
+    def _do_computer_rename(self, name: str) -> str:
+        try:
+            return self._agent.rename(name)
+        except ValueError as exc:
+            raise Problem(str(exc)) from exc
+
+    def _do_computer_remove(self, device: str) -> None:
+        if device == self._agent.device_id:
+            raise Problem("That's this computer.")
+        self._cloud.remove_device(device)
+
+    # ---- Team ----
+    def _do_team(self) -> dict[str, Any]:
+        if not self._cloud_on():
+            raise Problem("Sign in to your Trickster account (Cloud sync, bottom left) to manage your team.")
+        role = self._cloud.my_role()
+        return {"role": role, "members": self._cloud.members(),
+                "invites": self._cloud.invites() if role in ("owner", "admin") else []}
+
+    def _do_team_invite(self, role: str) -> str:
+        return self._cloud.create_invite(role)
+
+    def _do_team_invite_delete(self, id: str) -> None:
+        self._cloud.delete_invite(id)
+
+    def _do_team_role(self, user: str, role: str) -> None:
+        self._cloud.set_role(user, role)
+
+    def _do_team_remove(self, user: str) -> None:
+        self._cloud.remove_member(user)
+
+    def _do_team_join(self, code: str) -> str:
+        if not code.strip():
+            raise Problem("Type the invite code.")
+        return self._cloud.join_team(code)
+
     def _do_update_check(self) -> dict[str, Any]:
         self._update = available_update()
         return {"build": BUILD_NUMBER, "newest": self._update["build"] if self._update else BUILD_NUMBER}
@@ -745,6 +803,7 @@ class Api:
 
     def _do_quit(self) -> None:
         self._leaving = True
+        self._agent.stop()
         stop_scheduler()
         guard.close_all()
         if self._window is not None:
@@ -830,3 +889,66 @@ def main() -> None:
     webview.start(gui="edgechromium" if platform.system() == "Windows" else None)
     stop_scheduler()
     guard.close_all()
+
+
+class _Host:
+    """What My Computers needs from the app, so commands from another computer or the phone
+    use the same code as the buttons here."""
+
+    def __init__(self, app: "Api") -> None:
+        self.app = app
+
+    def opened(self) -> list[str]:
+        return self.app._running()
+
+    def label(self, id: str) -> str:
+        try:
+            p = store.load_profile(id)
+        except Exception:
+            return id
+        return str(p.get("cloud_id") or p.get("name") or id)
+
+    def find(self, ref: Any) -> str | None:
+        ref = str(ref or "").strip()
+        if not ref:
+            return None
+        ordered = numbered(store.list_profiles())
+        for key in ("id", "cloud_id"):
+            for _n, p in ordered:
+                if str(p.get(key) or "") == ref:
+                    return p["id"]
+        if ref.isdigit():
+            for n, p in ordered:
+                if n == int(ref):
+                    return p["id"]
+        exact = [p["id"] for _n, p in ordered if str(p.get("name") or "").lower() == ref.lower()]
+        return exact[0] if len(exact) == 1 else None
+
+    def open(self, id: str) -> None:
+        if id not in self.app._running():
+            self.app._start(id)
+
+    def close(self, id: str) -> None:
+        self.app._do_close([id])
+
+    def close_all(self) -> int:
+        return self.app._do_close()
+
+    def manage(self, args: dict[str, Any]) -> tuple[bool, str]:
+        action = args.get("action")
+        if action == "open_many":
+            ids = self.app._chosen(None, str(args.get("numbers") or ""))
+            return True, str(self.app._do_open(ids) or f"opening {len(ids)} profile(s)")
+        if action in ("rename", "group"):
+            id = self.find(args.get("profile_id"))
+            if id is None:
+                return False, "that profile isn't on this computer"
+            if action == "rename":
+                self.app._do_rename(id, str(args.get("new_name") or ""))
+                return True, "renamed"
+            self.app._do_group([id], str(args.get("group") or ""))
+            return True, "group changed"
+        if action == "generate":
+            made = self.app._do_create_many("Profile", int(args.get("count") or 1))
+            return True, f"made {made} profile(s)"
+        return False, f"Trickster 3 can't do '{action}' from another device yet"
