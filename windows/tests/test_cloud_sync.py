@@ -96,7 +96,7 @@ class CloudProfileImportTests(unittest.TestCase):
                 patch("trickster.cloud_sync.keyring.delete_password", lambda _s, key: vault.pop(key, None)), \
                 patch.object(self.client, "_request", side_effect=lambda path, *a, **k: replies[path.split("?")[0]]):
             self.client.sign_in("a@b.c", "x")
-            self.assertEqual(vault, {"refresh": "r", "email": "a@b.c", "org": "o"}); self.assertEqual(self.client._token(), "a" * 2000)
+            self.assertEqual(vault, {"refresh": "r", "email": "a@b.c", "org": "o", "user": "1"}); self.assertEqual(self.client._token(), "a" * 2000)
             self.assertEqual(CloudSync._token(self.client), "a" * 2000); self.client._access = None
             self.assertEqual(self.client._token(), "a" * 2000)
         self.get_patch.start(); self.call_patch.start()
