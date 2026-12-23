@@ -197,32 +197,45 @@ class Api:
     def _do_fingerprint_randomize(self, ids: list[str]) -> str:
         if not ids:
             raise Problem("Select at least one profile, or choose All profiles.")
-        if len(ids) > 500:
-            raise Problem("Randomise no more than 500 profiles at once.")
         running = set(self._running())
-        if running.intersection(ids):
-            raise Problem("Close the selected profiles before changing their fingerprint settings.")
+        todo = [i for i in ids if i not in running]
+        if not todo:
+            raise Problem("Those profiles are open. Close them first, then change their fingerprint settings.")
         applied = []
-        for profile_id in ids:
+        total = len(todo)
+        for i, profile_id in enumerate(todo, 1):
             profile = store.load_profile(profile_id)
             choice = fingerprints.apply_random_device_preset(profile, self._platform)
             store.save_profile(profile)
             applied.append(f"{profile.get('name', profile_id)}: {choice['preset_label']} / {choice['locale_label']}")
-        return f"Created independent random configurations for {len(ids)} profile(s). " + "; ".join(applied) + ". Close and reopen profiles to use the new settings."
+            if total > 50:
+                self._progress = f"Randomising fingerprints: {i:,} of {total:,}"
+        self._progress = ""
+        detail = "; ".join(applied) if total <= 20 else f"{applied[0]}; …"
+        msg = f"Created independent random configurations for {total:,} profile(s). {detail}. Close and reopen profiles to use the new settings."
+        if len(ids) > total:
+            msg += f" ({len(ids) - total} skipped because they are open.)"
+        return msg
 
     def _do_fingerprint_apply(self, ids: list[str], device_class: str, preset_label: str, locale_label: str) -> str:
         if not ids:
             raise Problem("Select at least one profile.")
-        if len(ids) > 500:
-            raise Problem("Apply fingerprint settings to no more than 500 profiles at once.")
         running = set(self._running())
-        if running.intersection(ids):
-            raise Problem("Close the selected profiles before changing their fingerprint settings.")
-        for profile_id in ids:
+        todo = [i for i in ids if i not in running]
+        if not todo:
+            raise Problem("Those profiles are open. Close them first, then change their fingerprint settings.")
+        total = len(todo)
+        for i, profile_id in enumerate(todo, 1):
             profile = store.load_profile(profile_id)
             fingerprints.apply_device_preset(profile, self._platform, device_class, preset_label, locale_label)
             store.save_profile(profile)
-        return f"Applied {preset_label} and {locale_label} to {len(ids)} profile(s). Close and reopen profiles to use the new settings."
+            if total > 50:
+                self._progress = f"Applying fingerprints: {i:,} of {total:,}"
+        self._progress = ""
+        msg = f"Applied {preset_label} and {locale_label} to {total:,} profile(s). Close and reopen profiles to use the new settings."
+        if len(ids) > total:
+            msg += f" ({len(ids) - total} skipped because they are open.)"
+        return msg
 
     def _do_create(self, name: str, device_class: str = "", preset_label: str = "", locale_label: str = "Melbourne, AU") -> str:
         profile = store.create_profile(name)
