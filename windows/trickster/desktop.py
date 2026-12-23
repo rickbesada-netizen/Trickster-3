@@ -450,13 +450,17 @@ class Api:
             lines = [l for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
             if not lines:
                 raise Problem("Paste at least one proxy, one per line.")
-            plan, used = self._assign_plan(lines, chosen, repeat)
+            plan, used, skipped = self._assign_plan(lines, chosen, repeat)
             for id, proxy in plan:
                 self._put_proxy(id, proxy)
                 done += 1
             msg = f"Gave {done} profile{'' if done == 1 else 's'} a proxy."
             if used:
                 msg += f" ({used} line{'' if used == 1 else 's'} aimed at a profile NO.)"
+            if skipped:
+                shown = "; ".join(l[:50] for l in skipped[:3])
+                more = f" +{len(skipped) - 3} more" if len(skipped) > 3 else ""
+                msg += (f" Skipped {len(skipped)} line{'' if len(skipped) == 1 else 's'} that aren't proxies: {shown}{more}")
             chosen = [pid for pid, _ in plan]
         else:
             raise Problem(f"Unknown proxy action: {action}")
@@ -464,7 +468,7 @@ class Api:
             msg += " Profiles that are open now use the change next time they open."
         return msg
 
-    def _assign_plan(self, lines: list[str], chosen: list[str], repeat: bool) -> tuple[list[tuple[str, dict[str, Any]]], int]:
+    def _assign_plan(self, lines: list[str], chosen: list[str], repeat: bool) -> tuple[list[tuple[str, dict[str, Any]]], int, list[str]]:
         """Works out which proxy each profile gets, the same way as Trickster 2's Bulk assign.
 
         A line can start with a profile NO. to aim at it: ``14,host:port:user:pass`` or
@@ -483,6 +487,7 @@ class Api:
         aimed: set[str] = set()
         pool_lines: list[str] = []
         targeted_lines = 0
+        skipped: list[str] = []
 
         def targets_of(head: str) -> list[str] | None:
             head = head.strip()
@@ -501,14 +506,23 @@ class Api:
             if ids is None:
                 pool_lines.append(line)
                 continue
+            try:
+                proxies = self._expand_ports(rest.strip())
+            except Problem:
+                skipped.append(line.strip())      # a NO. in front but the proxy is unreadable
+                continue
             targeted_lines += 1
-            proxies = self._expand_ports(rest.strip())
             for i, pid in enumerate(ids):
                 proxy = proxies[0] if len(proxies) == 1 else proxies[i % len(proxies)]
                 plan.append((pid, proxy))
                 aimed.add(pid)
 
-        pool = [proxy for l in pool_lines for proxy in self._expand_ports(l)]
+        pool: list[dict[str, Any]] = []
+        for l in pool_lines:
+            try:
+                pool.extend(self._expand_ports(l))
+            except Problem:
+                skipped.append(l.strip())         # not a proxy (e.g. a stray sentence in the paste)
         remaining = [pid for pid in chosen if pid not in aimed]
         if pool and remaining:
             if len(pool) == 1:
@@ -521,12 +535,15 @@ class Api:
         elif pool and not remaining and not aimed:
             raise Problem("No profiles chosen for these proxies.")
         if not plan:
+            if skipped:
+                raise Problem(f"None of the {len(skipped)} line(s) were readable proxies. "
+                              f"First: \u201c{skipped[0][:70]}\u201d")
             raise Problem("Nothing to assign. Check the profile NO.s and proxies.")
         # Keep each profile's last line if it appears twice.
         final: dict[str, dict[str, Any]] = {}
         for pid, proxy in plan:
             final[pid] = proxy
-        return list(final.items()), targeted_lines
+        return list(final.items()), targeted_lines, skipped
 
     def _do_check(self, id: str) -> str:
         return check_proxy(self._proxy_of(store.load_profile(id)), get_proxy_password(id))
