@@ -226,6 +226,43 @@ class CloudSync:
             self._set("org", rows[0]["org_id"])
         return result.get("message") or "Joined the team."
 
+    # ---- Managed accounts: track the client accounts you run (shared with Trickster 2) ----
+    def managed_accounts(self) -> list:
+        return self._call("/rest/v1/managed_accounts?select=*&order=client.asc,platform.asc&org_id=eq."
+                          + urllib.parse.quote(self.org())) or []
+
+    def add_managed_account(self, fields: dict) -> dict:
+        row = {"org_id": self.org()}
+        row.update(self._clean_managed(fields))
+        out = self._send("/rest/v1/managed_accounts", row, prefer="return=representation")
+        return out[0] if isinstance(out, list) and out else {}
+
+    def update_managed_account(self, account_id: str, fields: dict) -> None:
+        patch = self._clean_managed(fields)
+        patch["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        self._send("/rest/v1/managed_accounts?id=eq." + urllib.parse.quote(account_id),
+                   patch, method="PATCH", prefer="return=minimal")
+
+    def delete_managed_account(self, account_id: str) -> None:
+        self._send("/rest/v1/managed_accounts?id=eq." + urllib.parse.quote(account_id),
+                   method="DELETE", prefer="return=minimal")
+
+    @staticmethod
+    def _clean_managed(fields: dict) -> dict:
+        allowed = ("client", "platform", "profile_ref", "twofa", "recovery_email_client", "status", "notes", "taken_on")
+        out: dict = {}
+        for key in allowed:
+            if key not in fields:
+                continue
+            value = fields[key]
+            if key == "recovery_email_client":
+                out[key] = bool(value)
+            elif key == "taken_on":
+                out[key] = (str(value).strip() or None)
+            else:
+                out[key] = str(value or "").strip()[:400]
+        return out
+
     def _token(self) -> str:
         token = self._access or self._get("access")
         return token or self._refresh()

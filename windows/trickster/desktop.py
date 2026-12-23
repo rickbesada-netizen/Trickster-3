@@ -735,6 +735,23 @@ class Api:
         command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).parents[1] / "run_gui.py")]
         subprocess.Popen([*command, "--classic"], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
 
+    # ---- Managed accounts ----
+    def _do_managed(self) -> dict:
+        if not self._cloud_on():
+            raise Problem("Sign in to your Trickster account (Cloud sync, bottom left) to track managed accounts.")
+        return {"accounts": self._cloud.managed_accounts()}
+
+    def _do_managed_add(self, fields: dict) -> dict:
+        if not str((fields or {}).get("client") or "").strip():
+            raise Problem("Enter the client's name.")
+        return self._cloud.add_managed_account(fields or {})
+
+    def _do_managed_update(self, id: str, fields: dict) -> None:
+        self._cloud.update_managed_account(id, fields or {})
+
+    def _do_managed_delete(self, id: str) -> None:
+        self._cloud.delete_managed_account(id)
+
     # ---- My Computers ----
     def _do_computers(self) -> dict[str, Any]:
         if not self._cloud_on():

@@ -112,7 +112,7 @@ function side() {
   $('side').replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
     h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
-    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Android Emulator', false, androidHub), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet & Scheduler', false, fleetHub), item('My Computers', false, computersHub), item('Team', false, teamHub),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Android Emulator', false, androidHub), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet & Scheduler', false, fleetHub), item('My Computers', false, computersHub), item('Managed accounts', false, managedHub), item('Team', false, teamHub),
     h('div', { class: 'label' }, 'Groups'),
     item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
     ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
@@ -162,6 +162,64 @@ function androidHub() {
            h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Delete phone?', `Delete ${ph.name}? Its apps, sign-ins and files are removed for good.`, 'Delete', () => act(() => call('android_delete', { name: ph.name })), true) }, 'Delete')])));
     clearTimeout(timer);
     timer = setTimeout(draw, job.running ? 1500 : 5000);
+  }
+  draw();
+}
+// ---- Managed accounts: track the client accounts you run (shared with Trickster 2) ----
+const PLATFORMS = ['YouTube', 'Instagram', 'TikTok', 'X', 'Facebook', 'Other'];
+const TWOFA = { authenticator: 'Authenticator app (you hold it)', client_phone: "Client's phone", sms: 'SMS', none: 'No 2FA', unknown: 'Not set yet' };
+const MSTATUS = { active: 'Active', needs_signin: 'Needs sign-in', paused: 'Paused' };
+function pickField(label, name, value, options) {
+  const sel = h('select', { class: 'input', name }, Object.entries(options).map(([v, t]) => h('option', { value: v, selected: v === value ? '' : null }, t)));
+  return h('label', { class: 'field' }, h('span', {}, label), sel);
+}
+function checkField(label, name, on) {
+  return h('label', { class: 'field row-check' }, h('input', { type: 'checkbox', name, checked: on ? '' : null }), h('span', {}, label));
+}
+function managedForm(a, onSave) {
+  const platOpts = Object.fromEntries(PLATFORMS.map(x => [x, x]));
+  modal({ title: a.id ? 'Edit account' : 'Add managed account', big: true,
+    text: "One row per client account you run. Don't store passwords or backup codes here \u2014 keep those in your authenticator.",
+    body: h('div', {},
+      field('Client', 'client', a.client || ''),
+      pickField('Platform', 'platform', a.platform || 'YouTube', platOpts),
+      field('Trickster profile (NO. or name)', 'profile_ref', a.profile_ref || ''),
+      pickField('2-step verification', 'twofa', a.twofa || 'unknown', TWOFA),
+      checkField("Client's own email is a recovery option", 'recovery', a.recovery_email_client),
+      pickField('Status', 'status', a.status || 'active', MSTATUS),
+      field('Taken on', 'taken_on', (a.taken_on || '').slice(0, 10), { type: 'date' }),
+      field('Notes', 'notes', a.notes || '')),
+    acts: [{ label: 'Cancel' }, { label: a.id ? 'Save' : 'Add', main: true, run: async m => {
+      const fields = { client: m.get('client'), platform: m.get('platform'), profile_ref: m.get('profile_ref'),
+        twofa: m.get('twofa'), recovery_email_client: m.box.elements.recovery.checked, status: m.get('status'),
+        taken_on: m.get('taken_on'), notes: m.get('notes') };
+      if (a.id) await call('managed_update', { id: a.id, fields }); else await call('managed_add', { fields });
+      await onSave();
+    } }] });
+}
+function managedHub() {
+  const body = h('div'), say = h('p', { class: 'note' }, 'Loading\u2026');
+  const m = modal({ title: 'Managed accounts', big: true,
+    text: 'The client accounts you run, shared with Trickster 2 and across your computers. A quick place to see how each one is secured and which need attention.',
+    body: h('div', {}, say, body),
+    acts: [{ label: '+ Add account', run: () => { managedForm({}, draw); return false; } }, { label: 'Close', main: true, run: () => {} }] });
+  const act = async work => { try { await work(); } catch (e) { say.textContent = e.message; } draw(); };
+  async function draw() {
+    if (!m.box.isConnected) return;
+    let s;
+    try { s = await call('managed'); } catch (e) { say.textContent = e.message; return; }
+    const rows = s.accounts;
+    say.textContent = rows.length ? '' : 'No accounts yet. Add one as you take on clients.';
+    const warn = t => t === 'needs_signin' ? ' warn' : '';
+    body.replaceChildren(...rows.map(a => h('div', { class: 'fleet-row' + warn(a.status) },
+      h('div', { style: 'flex:1' },
+        h('b', {}, a.client + ' \u2014 ' + (a.platform || '?')),
+        h('div', { class: 'tiny' }, [TWOFA[a.twofa] || a.twofa,
+          a.profile_ref && ('profile ' + a.profile_ref),
+          a.recovery_email_client ? 'client email recovery \u2713' : 'no client recovery \u26a0',
+          MSTATUS[a.status] || a.status, a.notes].filter(Boolean).join(' \u00b7 '))),
+      h('button', { type: 'button', class: 'btn small', onclick: () => managedForm(a, draw) }, 'Edit'),
+      h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Remove account?', `Stop tracking ${a.client}'s ${a.platform}? This only removes the note here; the account itself is untouched.`, 'Remove', () => act(() => call('managed_delete', { id: a.id })), true) }, 'Remove'))));
   }
   draw();
 }
