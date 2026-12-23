@@ -512,13 +512,21 @@ function parseProxy(text) {
 function proxyManager(ids) {
   const all = data.profiles, withProxy = all.filter(p => p.proxy), off = withProxy.filter(p => p.proxy_off);
   const which = ids.length ? `${ids.length} ticked profile${ids.length === 1 ? '' : 's'}` : '';
-  const nums = field('Which profiles (NO.)', 'numbers', '', { placeholder: ids.length ? `Leave empty for the ${which}` : 'all  or  1-500  or  1,5,20-25' });
-  const text = h('label', { class: 'field' }, h('span', {}, 'Proxies to give them (one per line, in NO. order; one line = the same proxy for all)'),
-    h('textarea', { name: 'text', rows: 6, placeholder: 'host:port:username:password\nhttp://username:password@host:port\nau.decodo.com:30001-30500:username:password  (a port range = one proxy per port)' }));
+  const code = t => h('code', { class: 'chip' }, t);
+  const help = h('div', { class: 'help' },
+    h('p', {}, 'One line per proxy. Start a line with a profile\u2019s ', h('b', {}, 'NO.'), ' (the number in the first column) to send that proxy to it:'),
+    h('p', {}, code('14,isp.decodo.com:10001:user:pass'), ' \u2014 profile 14'),
+    h('p', {}, code('14-16,isp.decodo.com:10001:user:pass'), ' \u2014 profiles 14 to 16, same proxy'),
+    h('p', {}, code('profile_014,...'), ' \u2014 by name instead'),
+    h('p', { class: 'help-gap' }, h('b', {}, 'No number'), ' on a line spreads round-robin across the profiles you pick below (or the ticked ones), in NO. order.'),
+    h('p', {}, 'Proxy formats: ', code('host:port:user:pass'), ' ', code('user:pass@host:port'), ' ', code('http://host:port,user,pass'), ' ', code('host:30001-30500:user:pass'), ' (a port range = one proxy per port).'));
+  const nums = field('Which profiles (NO.) \u2014 for lines with no number', 'numbers', '', { placeholder: ids.length ? `Leave empty for the ${which}` : 'all  or  1-500  or  1,5,20-25' });
+  const text = h('label', { class: 'field' }, h('span', {}, 'Proxies'),
+    h('textarea', { name: 'text', rows: 7, placeholder: '14,isp.decodo.com:10001:user:pass\n15,isp.decodo.com:10002:user:pass\nisp.decodo.com:10003:user:pass' }));
   const repeat = h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'repeat' }), ' Reuse the list from the top if there are more profiles than proxies');
   const m = modal({ title: 'Proxy manager', big: true,
     text: `${withProxy.length} of ${all.length} profiles have a proxy` + (off.length ? `, ${off.length} turned off.` : '.') + ' Turned-off proxies are kept, so you can turn them back on.',
-    body: h('div', {}, nums, text, repeat),
+    body: h('div', {}, help, nums, text, repeat),
     acts: [
       { label: 'Turn proxies off', run: x => act(x, 'off') },
       { label: 'Turn proxies on', run: x => act(x, 'on') },

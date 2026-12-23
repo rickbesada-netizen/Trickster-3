@@ -418,7 +418,10 @@ class Api:
     def _do_proxies(self, action: str, ids: list[str] | None = None, numbers: str | None = None,
                     text: str = "", repeat: bool = False) -> str:
         """Bulk proxy changes for hundreds or thousands of profiles at once."""
-        chosen = self._chosen(ids, numbers)
+        if action == "assign" and not (ids or (numbers or "").strip()):
+            chosen = []   # fine: every line can name its own profile NO. instead
+        else:
+            chosen = self._chosen(ids, numbers)
         running = set(self._running())
         done = skipped = 0
         if action in ("off", "on"):
@@ -447,23 +450,83 @@ class Api:
             lines = [l for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
             if not lines:
                 raise Problem("Paste at least one proxy, one per line.")
-            proxies = [proxy for l in lines for proxy in self._expand_ports(l)]
-            if len(proxies) == 1:
-                plan = [(id, proxies[0]) for id in chosen]             # the same proxy for all of them
-            elif len(proxies) >= len(chosen) or repeat:
-                plan = [(id, proxies[i % len(proxies)]) for i, id in enumerate(chosen)]
-            else:
-                raise Problem(f"{len(proxies)} proxies for {len(chosen)} profiles. Paste more, or tick "
-                              "“Reuse the list from the top” to go round again.")
+            plan, used = self._assign_plan(lines, chosen, repeat)
             for id, proxy in plan:
                 self._put_proxy(id, proxy)
                 done += 1
-            msg = f"Gave {done} profile{'' if done == 1 else 's'} a proxy, in NO. order."
+            msg = f"Gave {done} profile{'' if done == 1 else 's'} a proxy."
+            if used:
+                msg += f" ({used} line{'' if used == 1 else 's'} aimed at a profile NO.)"
+            chosen = [pid for pid, _ in plan]
         else:
             raise Problem(f"Unknown proxy action: {action}")
         if chosen and running & set(chosen):
             msg += " Profiles that are open now use the change next time they open."
         return msg
+
+    def _assign_plan(self, lines: list[str], chosen: list[str], repeat: bool) -> tuple[list[tuple[str, dict[str, Any]]], int]:
+        """Works out which proxy each profile gets, the same way as Trickster 2's Bulk assign.
+
+        A line can start with a profile NO. to aim at it: ``14,host:port:user:pass`` or
+        ``14-16,host:port:user:pass`` (same proxy for each), or a profile name before the comma.
+        A line with no NO. in front joins the pool that is spread round-robin across every
+        chosen profile not already aimed at above. With no NO. prefixes anywhere, the whole
+        list is spread over the chosen profiles in NO. order, exactly as before.
+        """
+        ordered = numbered(store.list_profiles())
+        by_num = {n: p["id"] for n, p in ordered}
+        by_name = {}
+        for _n, p in ordered:
+            by_name[str(p.get("name") or "").strip().lower()] = p["id"]
+            by_name[(str(p.get("name") or "").strip().lower() + ".json")] = p["id"]
+        plan: list[tuple[str, dict[str, Any]]] = []
+        aimed: set[str] = set()
+        pool_lines: list[str] = []
+        targeted_lines = 0
+
+        def targets_of(head: str) -> list[str] | None:
+            head = head.strip()
+            m = re.fullmatch(r"(\d+)(?:-(\d+))?", head)
+            if m:
+                a, b = int(m.group(1)), int(m.group(2) or m.group(1))
+                return [by_num[n] for n in range(min(a, b), max(a, b) + 1) if n in by_num]
+            key = head.lower()
+            if key in by_name:
+                return [by_name[key]]
+            return None
+
+        for line in lines:
+            head, sep, rest = line.strip().partition(",")
+            ids = targets_of(head) if sep else None
+            if ids is None:
+                pool_lines.append(line)
+                continue
+            targeted_lines += 1
+            proxies = self._expand_ports(rest.strip())
+            for i, pid in enumerate(ids):
+                proxy = proxies[0] if len(proxies) == 1 else proxies[i % len(proxies)]
+                plan.append((pid, proxy))
+                aimed.add(pid)
+
+        pool = [proxy for l in pool_lines for proxy in self._expand_ports(l)]
+        remaining = [pid for pid in chosen if pid not in aimed]
+        if pool and remaining:
+            if len(pool) == 1:
+                plan += [(pid, pool[0]) for pid in remaining]
+            elif len(pool) >= len(remaining) or repeat:
+                plan += [(pid, pool[i % len(pool)]) for i, pid in enumerate(remaining)]
+            else:
+                raise Problem(f"{len(pool)} proxies for {len(remaining)} profiles. Paste more, or tick "
+                              "“Reuse the list from the top” to go round again.")
+        elif pool and not remaining and not aimed:
+            raise Problem("No profiles chosen for these proxies.")
+        if not plan:
+            raise Problem("Nothing to assign. Check the profile NO.s and proxies.")
+        # Keep each profile's last line if it appears twice.
+        final: dict[str, dict[str, Any]] = {}
+        for pid, proxy in plan:
+            final[pid] = proxy
+        return list(final.items()), targeted_lines
 
     def _do_check(self, id: str) -> str:
         return check_proxy(self._proxy_of(store.load_profile(id)), get_proxy_password(id))
