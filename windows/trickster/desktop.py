@@ -202,19 +202,32 @@ class Api:
         if not todo:
             raise Problem("Those profiles are open. Close them first, then change their fingerprint settings.")
         applied = []
+        failed = 0
         total = len(todo)
         for i, profile_id in enumerate(todo, 1):
-            profile = store.load_profile(profile_id)
-            choice = fingerprints.apply_random_device_preset(profile, self._platform)
-            store.save_profile(profile)
+            try:
+                profile = store.load_profile(profile_id)
+                choice = fingerprints.apply_random_device_preset(profile, self._platform)
+                store.save_profile(profile)
+            except (OSError, ValueError):
+                failed += 1
+                continue
             applied.append(f"{profile.get('name', profile_id)}: {choice['preset_label']} / {choice['locale_label']}")
             if total > 50:
                 self._progress = f"Randomising fingerprints: {i:,} of {total:,}"
         self._progress = ""
-        detail = "; ".join(applied) if total <= 20 else f"{applied[0]}; …"
-        msg = f"Created independent random configurations for {total:,} profile(s). {detail}. Close and reopen profiles to use the new settings."
+        done = len(applied)
+        if not done:
+            raise Problem("Couldn't change any profiles. They may be open, or their files are locked (close Trickster add-ons or antivirus and retry).")
+        detail = "; ".join(applied) if done <= 20 else f"{applied[0]}; …"
+        msg = f"Created independent random configurations for {done:,} profile(s). {detail}. Close and reopen profiles to use the new settings."
+        extra = []
         if len(ids) > total:
-            msg += f" ({len(ids) - total} skipped because they are open.)"
+            extra.append(f"{len(ids) - total} open")
+        if failed:
+            extra.append(f"{failed} locked")
+        if extra:
+            msg += f" (Skipped {', '.join(extra)}.)"
         return msg
 
     def _do_fingerprint_apply(self, ids: list[str], device_class: str, preset_label: str, locale_label: str) -> str:
@@ -225,16 +238,29 @@ class Api:
         if not todo:
             raise Problem("Those profiles are open. Close them first, then change their fingerprint settings.")
         total = len(todo)
+        done = failed = 0
         for i, profile_id in enumerate(todo, 1):
-            profile = store.load_profile(profile_id)
-            fingerprints.apply_device_preset(profile, self._platform, device_class, preset_label, locale_label)
-            store.save_profile(profile)
+            try:
+                profile = store.load_profile(profile_id)
+                fingerprints.apply_device_preset(profile, self._platform, device_class, preset_label, locale_label)
+                store.save_profile(profile)
+            except (OSError, ValueError):
+                failed += 1
+                continue
+            done += 1
             if total > 50:
                 self._progress = f"Applying fingerprints: {i:,} of {total:,}"
         self._progress = ""
-        msg = f"Applied {preset_label} and {locale_label} to {total:,} profile(s). Close and reopen profiles to use the new settings."
+        if not done:
+            raise Problem("Couldn't change any profiles. They may be open, or their files are locked (close Trickster add-ons or antivirus and retry).")
+        msg = f"Applied {preset_label} and {locale_label} to {done:,} profile(s). Close and reopen profiles to use the new settings."
+        extra = []
         if len(ids) > total:
-            msg += f" ({len(ids) - total} skipped because they are open.)"
+            extra.append(f"{len(ids) - total} open")
+        if failed:
+            extra.append(f"{failed} locked")
+        if extra:
+            msg += f" (Skipped {', '.join(extra)}.)"
         return msg
 
     def _do_create(self, name: str, device_class: str = "", preset_label: str = "", locale_label: str = "Melbourne, AU") -> str:

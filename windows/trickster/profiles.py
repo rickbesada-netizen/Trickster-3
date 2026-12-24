@@ -107,9 +107,20 @@ def save_profile(data: dict[str, Any]) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     data["updated_at"] = now_iso()
     target = folder / "profile.json"
-    temporary = target.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    temporary.replace(target)
+    # A unique temp name per write, so a stale or antivirus-locked .tmp from a
+    # past run can't block the save with "Permission denied". Clean up on failure.
+    fd, tmp_name = tempfile.mkstemp(prefix="profile.", suffix=".json.tmp", dir=str(folder))
+    temporary = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data, indent=2))
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def load_profile(profile_id: str) -> dict[str, Any]:
