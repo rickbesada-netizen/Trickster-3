@@ -77,3 +77,10 @@ input[type=checkbox]{appearance:none;width:16px;height:16px;margin:0;border:1.5p
 .help{background:var(--raised);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:12.5px;color:var(--muted);line-height:1.5}
 .help p{margin:0 0 5px}.help p:last-child{margin-bottom:0}.help b{color:var(--text)}.help-gap{margin-top:9px!important}
 code.chip{background:var(--panel);border:1px solid var(--border);border-radius:5px;padding:1px 6px;font:11.5px var(--mono);color:var(--text);white-space:nowrap}
+
+/* Fleet configuration editor: uses the active Trickster theme, not a fixed colour. */
+.modal.fleet-config-modal{width:760px}
+.fleet-config>span{font-family:var(--sans);font-size:14px;color:var(--text);font-weight:500}
+.fleet-config textarea{font-family:var(--mono);font-size:13px;line-height:1.5;min-height:230px;tab-size:2}
+.fleet-config-modal .fleet-status{margin:16px 0 0;font-size:12px;color:var(--muted)}
+.fleet-config-modal .acts{border-top:1px solid var(--border);padding-top:14px}

@@ -16,6 +16,7 @@ from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .fingerprints import apply_device_preset, apply_random_device_preset, available_locales, available_presets
 from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
+from . import scraper_scheduler
 from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, start_scheduler, stop_scheduler, update_job
 from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox, open_firefox
@@ -164,7 +165,8 @@ class TricksterWindow:
         item("Texts and codes", lambda: trickline_ui.open_inbox(self)); item("Connect TrickLine", lambda: trickline_ui.open_settings(self))
         section("Fleet")
         item("Device inventory", self.fleet_manager)
-        item("Fleet Schedule", self.scraper_scheduler)
+        item("Fleet Schedule", self.fleet_schedule)
+        item("Website Scheduler", self.scraper_scheduler)
         item("Android Emulator", self.android_emulator_manager)
         section("System")
         item("Appearance", self.choose_appearance)
@@ -859,10 +861,84 @@ class TricksterWindow:
         ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
         refresh_avds()
 
+    def fleet_schedule(self) -> None:
+        """Edit the local fleet configuration, using the selected colour theme."""
+        window = tk.Toplevel(self.root)
+        window.title("Trickster 3 · Fleet Schedule")
+        window.geometry("760x550")
+        window.transient(self.root)
+        frame = ttk.Frame(window, padding=16); frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Fleet Schedule", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame, text="Edit the JSON for authorised public website research jobs, save, then start or stop the fleet. Jobs run while Trickster is open.",
+                  style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(4, 14))
+        ttk.Label(frame, text="Fleet configuration JSON").pack(anchor="w", pady=(0, 6))
+        colours = self.colours
+        editor = tk.Text(frame, height=13, wrap="none", font="TkFixedFont", undo=True,
+                         bg=colours["raised"], fg=colours["text"], insertbackground=colours["text"],
+                         highlightbackground=colours["border"], highlightcolor=colours["accent"], highlightthickness=1)
+        editor.pack(fill="both", expand=True)
+        message, summary = tk.StringVar(), tk.StringVar()
+        ttk.Label(frame, text="Use the jobs array. Omit id for a new job; keep existing ids when editing. Stop fleet pauses automatic jobs; running requests may finish.",
+                  style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(7, 4))
+        ttk.Label(frame, textvariable=message, style="Muted.TLabel", wraplength=700).pack(anchor="w")
+        ttk.Label(frame, textvariable=summary, style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(8, 4))
+        expected = None
+
+        def show_status(s):
+            summary.set(" | ".join(f"{label}: {s[key]}" for label, key in (
+                ("Active", "active"), ("Schedules", "scheduled"), ("Enabled", "enabled"),
+                ("Paused", "paused"), ("Running", "running"), ("Completed", "completed"), ("Failed", "failed"))))
+
+        def apply_config(r):
+            nonlocal expected
+            expected = r["text"]
+            editor.configure(state="normal")
+            editor.delete("1.0", "end"); editor.insert("1.0", expected)
+            show_status(r["status"])
+
+        def save(start=False):
+            if expected is None:
+                return
+            try:
+                apply_config(scraper_scheduler.fleet_config_save(editor.get("1.0", "end-1c"), expected, start=start))
+                if start:
+                    start_scheduler()
+                message.set("Fleet started." if start else "Configuration saved.")
+            except Exception as exc:
+                messagebox.showerror("Fleet Schedule", str(exc), parent=window)
+
+        def stop():
+            try:
+                show_status(scraper_scheduler.set_fleet_active(False))
+                message.set("Fleet stopped. Automatic schedules are paused.")
+            except Exception as exc:
+                messagebox.showerror("Fleet Schedule", str(exc), parent=window)
+
+        def poll():
+            if not window.winfo_exists():
+                return
+            try:
+                show_status(scraper_scheduler.scheduler_status())
+            except Exception as exc:
+                summary.set(f"Status unavailable: {exc}")
+            window.after(1500, poll)
+
+        actions = ttk.Frame(frame); actions.pack(fill="x", pady=(10, 0))
+        ttk.Button(actions, text="Start fleet", style="Primary.TButton", command=lambda: save(True)).pack(side="right")
+        ttk.Button(actions, text="Stop fleet", command=stop).pack(side="right", padx=8)
+        ttk.Button(actions, text="Save configuration", command=save).pack(side="right")
+        ttk.Button(actions, text="Close", command=window.destroy).pack(side="right", padx=8)
+        try:
+            apply_config(scraper_scheduler.fleet_config_read())
+        except Exception as exc:
+            editor.configure(state="disabled")
+            message.set(str(exc))
+        poll()
+
     def scraper_scheduler(self) -> None:
         """Configure user-requested, robots.txt-compliant scheduled website research."""
         window = tk.Toplevel(self.root)
-        window.title("Trickster 3 · Fleet Schedule")
+        window.title("Trickster 3 · Website Scheduler")
         window.geometry("980x620")
         window.transient(self.root)
         frame = ttk.Frame(window, padding=16); frame.pack(fill="both", expand=True)

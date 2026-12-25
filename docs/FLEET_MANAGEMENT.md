@@ -51,10 +51,10 @@ The fleet manager is a device inventory and browser quality-assurance system for
 The application should not impose arbitrary low profile/device counts. Actual capacity is bounded by device RAM, CPU, disk, network, OS limits, emulator overhead and backend quotas. The scheduler must use configurable concurrency and back-pressure rather than promising unlimited simultaneous execution.
 
 ## Current implementation status
-- Windows/macOS main desktop app: Separate Fleet Schedule and Android Emulator entries in the sidebar.
+- Windows/macOS main desktop app: Separate Fleet Schedule, Website Scheduler and Android Emulator entries in the sidebar. Fleet Schedule provides a themed JSON editor, Save configuration, Stop fleet, Start fleet and live status.
 - Device inventory: local machine shown; manually added devices remain explicitly marked as inventory-only until secure pairing exists.
 - Android emulators on Windows/macOS development hosts: discover installed AVDs; create from an installed SDK system image; start, stop and delete from the dedicated Android Emulator screen. This controls the desktop host's Android SDK, not emulators running on a remote phone.
-- Website research scheduler: add public URLs, run immediately or at 15-minute to 7-day intervals, pause/resume/delete schedules, and view saved results. Captures page title, readable text, links and optional keyword matches. Jobs run while Trickster is open.
+- Website research scheduler: add public URLs, run immediately or at 15-minute to 7-day intervals, pause/resume/delete schedules, and view saved results. Captures page title, readable text, links and optional keyword matches. Jobs run while Trickster is open and the fleet is active. Stop fleet persists the paused state and prevents new automatic requests; in-flight requests may finish. Per-job enabled settings are retained. The editable JSON is schema_version 1 with a jobs array (name, url, interval_minutes, keywords, enabled, and existing id). A missing id adds a job; removing an entry removes its schedule but not its stored result files. The older Trickster 2 campaign JSON is not supported.
 - Scraper safeguards: public-routable hosts only, robots.txt checks, descriptive user agent, 2 MB page limit, request timeouts and no login/CAPTCHA/access-control bypass.
 - Local automation API: authenticated loopback routes for emulator lifecycle and scraper schedules.
 

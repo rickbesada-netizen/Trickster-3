@@ -158,53 +158,75 @@ def scrape(url: str, keywords: list[str] | None = None) -> dict:
     }
 
 
-def _read_jobs() -> list[dict]:
+_STATE_LOCK = threading.RLock()
+_RUNNING: set[str] = set()
+_STOP = threading.Event()
+_THREAD: threading.Thread | None = None
+_CONFIG_FIELDS = ("id", "name", "url", "interval_minutes", "keywords", "enabled")
+
+
+def _read_state() -> dict:
     try:
         value = json.loads(_jobs_path().read_text(encoding="utf-8"))
-        rows = value.get("jobs", []) if isinstance(value, dict) else []
-        return [row for row in rows if isinstance(row, dict)]
-    except (OSError, ValueError, TypeError):
-        return []
+        if not isinstance(value, dict):
+            raise ValueError("Invalid scheduler configuration.")
+        return {"active": value.get("active", True) is not False,
+                "jobs": [row for row in value.get("jobs", []) if isinstance(row, dict)]}
+    except FileNotFoundError:
+        return {"active": True, "jobs": []}
 
 
-def _write_jobs(rows: list[dict]) -> None:
+def _read_jobs() -> list[dict]:
+    return _read_state()["jobs"]
+
+
+def _write_state(rows: list[dict], active: bool) -> None:
     _root().mkdir(parents=True, exist_ok=True)
     tmp = _jobs_path().with_suffix(".tmp")
-    tmp.write_text(json.dumps({"schema_version": 1, "jobs": rows}, indent=2), encoding="utf-8")
+    tmp.write_text(json.dumps({"schema_version": 1, "active": active, "jobs": rows}, indent=2), encoding="utf-8")
     tmp.replace(_jobs_path())
 
 
+def _write_jobs(rows: list[dict]) -> None:
+    _write_state(rows, _read_state()["active"])
+
+
 def list_jobs() -> list[dict]:
-    return sorted(_read_jobs(), key=lambda row: row.get("created_at", ""))
+    with _STATE_LOCK:
+        return sorted(_read_jobs(), key=lambda row: row.get("created_at", ""))
+
+
+def _settings(name, url, interval_minutes, keywords, enabled=True, *, previous=None) -> dict:
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
+        raise ValueError("Give this scheduled scrape a name (up to 100 characters).")
+    if type(interval_minutes) is not int or not 15 <= interval_minutes <= 10080:
+        raise ValueError("Choose an interval between 15 minutes and 7 days.")
+    if not isinstance(url, str):
+        raise ValueError("Website URL must be a string.")
+    if not previous or url != previous.get("url"):
+        url = _validate_public_url(url)
+    if not isinstance(keywords, list) or any(not isinstance(k, str) for k in keywords):
+        raise ValueError("Keywords must be a JSON array of strings.")
+    terms = [k.strip()[:80] for k in keywords if k.strip()]
+    if len(terms) > 30:
+        raise ValueError("Use no more than 30 keyword filters.")
+    if type(enabled) is not bool:
+        raise ValueError("Enabled must be true or false.")
+    return {"name": name.strip(), "url": url, "interval_minutes": interval_minutes,
+            "keywords": terms, "enabled": enabled}
+
+
+def _new_job(settings: dict) -> dict:
+    return {"id": uuid.uuid4().hex, **settings, "created_at": _iso(), "next_run_at": _iso(),
+            "last_run_at": None, "last_status": "queued", "last_error": None, "last_result": None}
 
 
 def add_job(name: str, url: str, interval_minutes: int = 60, keywords: list[str] | None = None) -> dict:
-    name = name.strip()
-    if not name or len(name) > 100:
-        raise ValueError("Give this scheduled scrape a name (up to 100 characters).")
-    if not isinstance(interval_minutes, int) or not 15 <= interval_minutes <= 10080:
-        raise ValueError("Choose an interval between 15 minutes and 7 days.")
-    url = _validate_public_url(url)
-    terms = [str(k).strip()[:80] for k in (keywords or []) if str(k).strip()]
-    if len(terms) > 30:
-        raise ValueError("Use no more than 30 keyword filters.")
-    job = {
-        "id": uuid.uuid4().hex,
-        "name": name,
-        "url": url,
-        "interval_minutes": interval_minutes,
-        "keywords": terms,
-        "enabled": True,
-        "created_at": _iso(),
-        "next_run_at": _iso(),
-        "last_run_at": None,
-        "last_status": "queued",
-        "last_error": None,
-        "last_result": None,
-    }
-    rows = _read_jobs()
-    rows.append(job)
-    _write_jobs(rows)
+    job = _new_job(_settings(name, url, interval_minutes, keywords or []))
+    with _STATE_LOCK:
+        rows = _read_jobs()
+        rows.append(job)
+        _write_jobs(rows)
     return job
 
 
@@ -212,54 +234,154 @@ def update_job(job_id: str, **changes) -> dict:
     allowed = {"enabled", "interval_minutes", "name"}
     if set(changes) - allowed:
         raise ValueError("Unsupported scheduled-scrape setting.")
-    rows = _read_jobs()
-    for row in rows:
-        if row.get("id") == job_id:
-            if "interval_minutes" in changes:
-                value = changes["interval_minutes"]
-                if not isinstance(value, int) or not 15 <= value <= 10080:
-                    raise ValueError("Interval must be between 15 minutes and 7 days.")
-            if "name" in changes and (not str(changes["name"]).strip() or len(str(changes["name"])) > 100):
-                raise ValueError("Invalid job name.")
-            row.update(changes)
-            if changes.get("enabled"):
-                row["next_run_at"] = _iso()
-            _write_jobs(rows)
-            return row
+    with _STATE_LOCK:
+        rows = _read_jobs()
+        for row in rows:
+            if row.get("id") == job_id:
+                if "interval_minutes" in changes:
+                    value = changes["interval_minutes"]
+                    if type(value) is not int or not 15 <= value <= 10080:
+                        raise ValueError("Interval must be between 15 minutes and 7 days.")
+                if "name" in changes and (not str(changes["name"]).strip() or len(str(changes["name"])) > 100):
+                    raise ValueError("Invalid job name.")
+                if "enabled" in changes and type(changes["enabled"]) is not bool:
+                    raise ValueError("Enabled must be true or false.")
+                row.update(changes)
+                if changes.get("enabled"):
+                    row["next_run_at"] = _iso()
+                _write_jobs(rows)
+                return row
     raise KeyError("Scheduled scrape not found.")
 
 
 def delete_job(job_id: str) -> None:
-    rows = _read_jobs()
-    kept = [row for row in rows if row.get("id") != job_id]
-    if len(kept) == len(rows):
-        raise KeyError("Scheduled scrape not found.")
-    _write_jobs(kept)
+    with _STATE_LOCK:
+        rows = _read_jobs()
+        kept = [row for row in rows if row.get("id") != job_id]
+        if len(kept) == len(rows):
+            raise KeyError("Scheduled scrape not found.")
+        _write_jobs(kept)
 
 
-def run_job(job_id: str) -> dict:
-    rows = _read_jobs()
-    job = next((row for row in rows if row.get("id") == job_id), None)
-    if job is None:
-        raise KeyError("Scheduled scrape not found.")
+def _config_text(rows: list[dict]) -> str:
+    editable = [{key: row[key] for key in _CONFIG_FIELDS if key in row} for row in rows]
+    return json.dumps({"schema_version": 1, "jobs": editable}, indent=2, ensure_ascii=False)
+
+
+def scheduler_status() -> dict:
+    with _STATE_LOCK:
+        state = _read_state()
+        rows = state["jobs"]
+        enabled = sum(bool(row.get("enabled")) for row in rows)
+        return {"active": state["active"], "scheduled": len(rows), "enabled": enabled,
+                "paused": len(rows) - enabled, "running": len(_RUNNING),
+                "completed": sum(row.get("last_status") == "succeeded" for row in rows),
+                "failed": sum(row.get("last_status") == "failed" for row in rows)}
+
+
+def fleet_config_read() -> dict:
+    with _STATE_LOCK:
+        return {"text": _config_text(_read_jobs()), "status": scheduler_status()}
+
+
+def fleet_config_save(text: str, expected_text: str, *, start: bool = False) -> dict:
+    """Validate the complete editable JSON before saving; never replace live result metadata."""
+    try:
+        config = json.loads(text)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"Invalid configuration JSON: {exc}") from exc
+    if (not isinstance(config, dict) or set(config) != {"schema_version", "jobs"}
+            or type(config["schema_version"]) is not int or config["schema_version"] != 1
+            or not isinstance(config["jobs"], list)):
+        raise ValueError("Use Trickster 3's schema_version 1 and jobs array. Legacy campaign configuration is not supported.")
+    with _STATE_LOCK:
+        state = _read_state()
+        if _config_text(state["jobs"]) != expected_text:
+            raise ValueError("Website schedules changed elsewhere. Close and reopen Fleet Schedule before editing again.")
+        previous = {row["id"]: row for row in state["jobs"]}
+        rows = []
+        seen = set()
+        for number, item in enumerate(config["jobs"], 1):
+            try:
+                if not isinstance(item, dict) or set(item) - set(_CONFIG_FIELDS):
+                    raise ValueError("Only id, name, url, interval_minutes, keywords and enabled are supported.")
+                job_id = item.get("id")
+                old = None
+                if job_id is not None:
+                    if not isinstance(job_id, str) or job_id not in previous or job_id in seen:
+                        raise ValueError("Use an existing unique job id, or omit id for a new job.")
+                    seen.add(job_id)
+                    old = previous[job_id]
+                settings = _settings(item.get("name"), item.get("url"), item.get("interval_minutes", 60),
+                                     item.get("keywords", []), item.get("enabled", True), previous=old)
+                row = {**old, **settings} if old else _new_job(settings)
+                if old and (old.get("url") != settings["url"] or old.get("keywords") != settings["keywords"]):
+                    row.update(last_run_at=None, last_status="queued", last_error=None, last_result=None, next_run_at=_iso())
+                elif old and (old.get("interval_minutes") != settings["interval_minutes"] or (settings["enabled"] and not old.get("enabled"))):
+                    row["next_run_at"] = _iso()
+                rows.append(row)
+            except ValueError as exc:
+                raise ValueError(f"Job {number}: {exc}") from exc
+        if start and not any(row.get("enabled") for row in rows):
+            raise ValueError("Add at least one enabled website job before starting the fleet.")
+        _write_state(rows, True if start else state["active"])
+        return fleet_config_read()
+
+
+def set_fleet_active(active: bool) -> dict:
+    """Pause future scheduled jobs without cancelling an in-flight request or disabling individual jobs."""
+    with _STATE_LOCK:
+        state = _read_state()
+        _write_state(state["jobs"], active)
+        return scheduler_status()
+
+
+def run_job(job_id: str, *, scheduled: bool = False) -> dict | None:
+    with _STATE_LOCK:
+        state = _read_state()
+        job = next((row for row in state["jobs"] if row.get("id") == job_id), None)
+        if scheduled and (not state["active"] or not job or not job.get("enabled")):
+            return None
+        if job is None:
+            raise KeyError("Scheduled scrape not found.")
+        if scheduled and datetime.fromisoformat(job.get("next_run_at") or _iso()) > _now():
+            return None
+        if job_id in _RUNNING:
+            if scheduled:
+                return None
+            raise RuntimeError("This job is already running.")
+        _RUNNING.add(job_id)
+    result = None
+    failure = None
     try:
         result = scrape(job["url"], job.get("keywords", []))
         _results_path().mkdir(parents=True, exist_ok=True)
         result_path = _results_path() / f"{job_id}-{int(time.time())}.json"
         result_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-        job.update(last_run_at=_iso(), last_status="succeeded", last_error=None,
-                   last_result=str(result_path), next_run_at=_iso(_now() + timedelta(minutes=int(job["interval_minutes"]))))
     except Exception as exc:
-        job.update(last_run_at=_iso(), last_status="failed", last_error=str(exc),
-                   next_run_at=_iso(_now() + timedelta(minutes=int(job["interval_minutes"]))))
-        _write_jobs(rows)
-        raise
-    _write_jobs(rows)
+        failure = exc
+    finally:
+        with _STATE_LOCK:
+            try:
+                rows = _read_jobs()
+                current = next((row for row in rows if row.get("id") == job_id), None)
+                if current and current.get("url") == job.get("url") and current.get("keywords") == job.get("keywords"):
+                    current.update(last_run_at=_iso(), last_status="failed" if failure else "succeeded",
+                                   last_error=str(failure) if failure else None,
+                                   next_run_at=_iso(_now() + timedelta(minutes=int(current["interval_minutes"]))))
+                    if not failure:
+                        current["last_result"] = str(result_path)
+                    _write_jobs(rows)
+            finally:
+                _RUNNING.discard(job_id)
+    if failure:
+        raise failure
     return result
 
 
 def latest_result(job_id: str) -> dict | None:
-    job = next((row for row in _read_jobs() if row.get("id") == job_id), None)
+    with _STATE_LOCK:
+        job = next((row for row in _read_jobs() if row.get("id") == job_id), None)
     path = Path(job.get("last_result", "")) if job and job.get("last_result") else None
     if not path or not path.is_file():
         return None
@@ -269,28 +391,21 @@ def latest_result(job_id: str) -> dict | None:
         return None
 
 
-_STOP = threading.Event()
-_THREAD: threading.Thread | None = None
-_RUN_LOCK = threading.Lock()
-
-
 def _scheduler_loop() -> None:
     while not _STOP.wait(20):
-        now = _now()
-        for job in _read_jobs():
-            if not job.get("enabled") or not _RUN_LOCK.acquire(blocking=False):
-                continue
+        try:
+            state = _read_state()
+        except (OSError, ValueError, TypeError):
+            continue
+        if not state["active"]:
+            continue
+        for job in state["jobs"]:
+            if _STOP.is_set():
+                return
             try:
-                due = datetime.fromisoformat(job.get("next_run_at") or _iso())
-                if due <= now:
-                    try:
-                        run_job(job["id"])
-                    except Exception:
-                        pass
-            except (ValueError, TypeError, KeyError):
-                continue
-            finally:
-                _RUN_LOCK.release()
+                run_job(job["id"], scheduled=True)
+            except Exception:
+                pass
 
 
 def start_scheduler() -> None:

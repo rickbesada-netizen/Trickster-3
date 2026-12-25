@@ -112,7 +112,7 @@ function side() {
   $('side').replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
     h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
-    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet Schedule', false, fleetSchedule), item('Android Emulator', false, androidHub), item('My Computers', false, computersHub), item('Managed accounts', false, managedHub), item('Team', false, teamHub),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet Schedule', false, fleetSchedule), item('Website Scheduler', false, websiteScheduler), item('Android Emulator', false, androidHub), item('My Computers', false, computersHub), item('Managed accounts', false, managedHub), item('Team', false, teamHub),
     h('div', { class: 'label' }, 'Groups'),
     item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
     ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
@@ -297,10 +297,67 @@ function teamHub() {
   }
   draw();
 }
-// ---- Fleet Schedule: device inventory and permitted website research only ----
+// ---- Fleet Schedule: Trickster 2-style JSON configuration and lifecycle controls ----
 async function fleetSchedule() {
+  const editor = h('textarea', { name: 'fleet-json', rows: 13, spellcheck: 'false', disabled: true, 'aria-label': 'Fleet configuration JSON' });
+  const message = h('p', { class: 'note', role: 'status' }, 'Loading configuration…');
+  const summary = h('p', { class: 'fleet-status', role: 'status' }, 'Checking status…');
+  let expectedText = null, busy = false;
+  const m = modal({ title: 'Fleet Schedule', big: true,
+    text: 'Configure this computer’s authorised website research jobs. Edit the JSON, save the configuration, then start or stop the scheduler. Jobs run while Trickster is open.',
+    body: h('div', {}, h('label', { class: 'field fleet-config' }, h('span', {}, 'Fleet configuration JSON'), editor),
+      h('p', { class: 'hint' }, 'Use the jobs array for authorised public websites. Omit id for a new job; keep existing ids when editing. Saving while active applies immediately. Stop fleet pauses automatic jobs; any request already running may finish.'),
+      message, summary),
+    acts: [{ label: 'Close' }, { label: 'Save configuration', run: () => change('fleet_config_save') },
+      { label: 'Stop fleet', danger: true, run: () => change('fleet_stop') },
+      { label: 'Start fleet', main: true, run: () => change('fleet_start') }] });
+  m.box.classList.add('fleet-config-modal');
+  const [, saveButton, stopButton, startButton] = m.box.querySelectorAll('.acts button');
+  function buttons() {
+    editor.disabled = busy || expectedText === null;
+    saveButton.disabled = startButton.disabled = busy || expectedText === null;
+    stopButton.disabled = busy;
+  }
+  function showStatus(s) {
+    summary.textContent = `Active: ${s.active} | Schedules: ${s.scheduled} | Enabled: ${s.enabled} | Paused: ${s.paused} | Running: ${s.running} | Completed: ${s.completed} | Failed: ${s.failed}`;
+  }
+  function applyConfig(r) {
+    editor.value = expectedText = r.text;
+    showStatus(r.status);
+  }
+  async function change(action) {
+    if (busy || (action !== 'fleet_stop' && expectedText === null)) return false;
+    busy = true; buttons(); m.say(''); message.textContent = '';
+    try {
+      const r = await call(action, action === 'fleet_stop' ? {} : { text: editor.value, expected_text: expectedText });
+      if (action === 'fleet_stop') showStatus(r); else applyConfig(r);
+      const label = action === 'fleet_start' ? 'Fleet started.' : action === 'fleet_stop' ? 'Fleet stopped. Automatic schedules are paused.' : 'Configuration saved.';
+      message.textContent = label; status(label, 'ok');
+    } catch (e) { m.say(e.message); status(e.message, 'bad'); }
+    finally { busy = false; buttons(); }
+    return false;
+  }
+  async function poll() {
+    if (!m.box.isConnected) return;
+    if (!busy) {
+      try { const s = await call('fleet_status'); if (m.box.isConnected && !busy) showStatus(s); }
+      catch (e) { summary.textContent = 'Status unavailable: ' + e.message; }
+    }
+    if (m.box.isConnected) setTimeout(poll, 1500);
+  }
+  busy = true; buttons();
+  try {
+    applyConfig(await call('fleet_config_read'));
+    message.textContent = 'Edit the configuration to add or update jobs.';
+  } catch (e) { m.say(e.message); message.textContent = ''; }
+  finally { busy = false; buttons(); if (expectedText !== null && m.box.isConnected) editor.focus(); }
+  poll();
+}
+
+// ---- Website Scheduler: per-job management and device inventory ----
+async function websiteScheduler() {
   const body = h('div', {}, h('p', { class: 'note', role: 'status' }, 'Loading schedules…'));
-  const m = modal({ title: 'Fleet Schedule', big: true, body,
+  const m = modal({ title: 'Website Scheduler', big: true, body,
     text: 'Manage this computer’s website research schedules and view the device inventory.',
     acts: [{ label: 'Close' }, { label: 'Refresh', run: () => draw() },
       { label: 'Add website schedule', main: true, run: () => { addScrape(); return false; } }] });

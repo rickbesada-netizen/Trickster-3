@@ -26,6 +26,7 @@ from .credentials import delete_proxy_password, get_proxy_password, set_proxy_pa
 from .launcher import launch_firefox, open_firefox
 from . import proxy_relay
 from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, start_emulator, stop_emulator
+from . import scraper_scheduler
 from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, start_scheduler, stop_scheduler, update_job
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .updater import UpdateError, available_update, download, open_installer
@@ -806,6 +807,23 @@ class Api:
     def _do_android_studio(self) -> None:
         import webbrowser
         webbrowser.open(android_emulator.ANDROID_STUDIO_URL)
+
+    def _do_fleet_config_read(self) -> dict[str, Any]:
+        return scraper_scheduler.fleet_config_read()
+
+    def _do_fleet_config_save(self, text: str, expected_text: str) -> dict[str, Any]:
+        return scraper_scheduler.fleet_config_save(text, expected_text)
+
+    def _do_fleet_status(self) -> dict[str, Any]:
+        return scraper_scheduler.scheduler_status()
+
+    def _do_fleet_start(self, text: str, expected_text: str) -> dict[str, Any]:
+        result = scraper_scheduler.fleet_config_save(text, expected_text, start=True)
+        start_scheduler()
+        return result
+
+    def _do_fleet_stop(self) -> dict[str, Any]:
+        return scraper_scheduler.set_fleet_active(False)
 
     def _do_fleet_schedule_state(self) -> dict[str, Any]:
         """Read schedules without scanning the Android SDK or starting emulator work."""
