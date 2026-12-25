@@ -163,8 +163,9 @@ class TricksterWindow:
         section("TrickLine")
         item("Texts and codes", lambda: trickline_ui.open_inbox(self)); item("Connect TrickLine", lambda: trickline_ui.open_settings(self))
         section("Fleet")
-        item("Fleet manager", self.fleet_manager)
-        item("Scraper scheduler", self.scraper_scheduler)
+        item("Device inventory", self.fleet_manager)
+        item("Fleet Schedule", self.scraper_scheduler)
+        item("Android Emulator", self.android_emulator_manager)
         section("System")
         item("Appearance", self.choose_appearance)
         def tools():
@@ -662,10 +663,10 @@ class TricksterWindow:
             self._leave()
 
     def fleet_manager(self) -> None:
-        """Manage local inventory records and Android emulators on this computer."""
+        """Manage local inventory records independently of Android emulators."""
         window = tk.Toplevel(self.root)
-        window.title("Trickster 3 · Fleet manager")
-        window.geometry("800x600")
+        window.title("Trickster 3 · Device inventory")
+        window.geometry("800x400")
         window.transient(self.root)
         frame = ttk.Frame(window, padding=16); frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Device inventory", style="Title.TLabel").pack(anchor="w")
@@ -745,7 +746,15 @@ class TricksterWindow:
         ttk.Button(inventory_actions, text="Add device", command=add_device).pack(side="left")
         ttk.Button(inventory_actions, text="Remove record", command=delete_device_record).pack(side="left", padx=8)
         refresh_devices()
+        ttk.Button(frame, text="Close", command=window.destroy).pack(anchor="e", pady=(8, 0))
 
+    def android_emulator_manager(self) -> None:
+        """Manage Android SDK emulators without opening the device inventory."""
+        window = tk.Toplevel(self.root)
+        window.title("Trickster 3 · Android Emulator")
+        window.geometry("800x460")
+        window.transient(self.root)
+        frame = ttk.Frame(window, padding=16); frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Android virtual devices", style="Title.TLabel").pack(anchor="w")
         ttk.Label(frame, text="Discover Android SDK emulators installed on this computer. Starting one opens the official Android Emulator.",
                   style="Muted.TLabel", wraplength=740).pack(anchor="w", pady=(3, 8))
@@ -853,7 +862,7 @@ class TricksterWindow:
     def scraper_scheduler(self) -> None:
         """Configure user-requested, robots.txt-compliant scheduled website research."""
         window = tk.Toplevel(self.root)
-        window.title("Trickster 3 · Website scraper & scheduler")
+        window.title("Trickster 3 · Fleet Schedule")
         window.geometry("980x620")
         window.transient(self.root)
         frame = ttk.Frame(window, padding=16); frame.pack(fill="both", expand=True)

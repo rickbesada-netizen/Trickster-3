@@ -50,10 +50,10 @@ The fleet manager is a device inventory and browser quality-assurance system for
 ## Capacity and limits
 The application should not impose arbitrary low profile/device counts. Actual capacity is bounded by device RAM, CPU, disk, network, OS limits, emulator overhead and backend quotas. The scheduler must use configurable concurrency and back-pressure rather than promising unlimited simultaneous execution.
 
-## Current implementation status (2026-12-19)
-- Windows/macOS main desktop app: Fleet & Scheduler entry in the sidebar.
+## Current implementation status
+- Windows/macOS main desktop app: Separate Fleet Schedule and Android Emulator entries in the sidebar.
 - Device inventory: local machine shown; manually added devices remain explicitly marked as inventory-only until secure pairing exists.
-- Android emulators on Windows/macOS development hosts: discover installed AVDs; create from an installed SDK system image; start, stop and delete from the Fleet & Scheduler screen. This controls the desktop host's Android SDK, not emulators running on a remote phone.
+- Android emulators on Windows/macOS development hosts: discover installed AVDs; create from an installed SDK system image; start, stop and delete from the dedicated Android Emulator screen. This controls the desktop host's Android SDK, not emulators running on a remote phone.
 - Website research scheduler: add public URLs, run immediately or at 15-minute to 7-day intervals, pause/resume/delete schedules, and view saved results. Captures page title, readable text, links and optional keyword matches. Jobs run while Trickster is open.
 - Scraper safeguards: public-routable hosts only, robots.txt checks, descriptive user agent, 2 MB page limit, request timeouts and no login/CAPTCHA/access-control bypass.
 - Local automation API: authenticated loopback routes for emulator lifecycle and scraper schedules.

@@ -63,6 +63,15 @@ class DesktopTests(unittest.TestCase):
             self.assertIn("error", self.api.call("unlock", {"pin": "wrong"})); self.assertTrue(self.api._locked)
             self.ok("unlock", pin="right"); self.ok("state")
 
+    def test_fleet_schedule_state_is_independent_of_android_sdk(self):
+        devices = [{"device_id": "local-test", "status": "online"}]
+        jobs = [{"id": "test-job", "enabled": True}]
+        with mock.patch.object(desktop, "list_devices", return_value=devices), \
+                mock.patch.object(desktop, "list_jobs", return_value=jobs), \
+                mock.patch.object(desktop, "discover_emulators") as discover:
+            self.assertEqual(self.ok("fleet_schedule_state"), {"devices": devices, "scrape_jobs": jobs})
+            discover.assert_not_called()
+
     def test_the_screen_is_one_self_contained_page(self):
         html = desktop.page()
         self.assertNotIn('src="', html); self.assertNotIn('href="', html)

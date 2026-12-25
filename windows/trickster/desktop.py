@@ -807,6 +807,10 @@ class Api:
         import webbrowser
         webbrowser.open(android_emulator.ANDROID_STUDIO_URL)
 
+    def _do_fleet_schedule_state(self) -> dict[str, Any]:
+        """Read schedules without scanning the Android SDK or starting emulator work."""
+        return {"devices": list_devices(), "scrape_jobs": list_jobs()}
+
     def _do_fleet_state(self) -> dict[str, Any]:
         emulators, error = discover_emulators()
         return {"devices": list_devices(), "emulators": emulators, "emulator_error": error, "scrape_jobs": list_jobs()}

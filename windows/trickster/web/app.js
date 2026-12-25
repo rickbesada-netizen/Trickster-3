@@ -112,7 +112,7 @@ function side() {
   $('side').replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
     h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
-    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Android Emulator', false, androidHub), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet & Scheduler', false, fleetHub), item('My Computers', false, computersHub), item('Managed accounts', false, managedHub), item('Team', false, teamHub),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet Schedule', false, fleetSchedule), item('Android Emulator', false, androidHub), item('My Computers', false, computersHub), item('Managed accounts', false, managedHub), item('Team', false, teamHub),
     h('div', { class: 'label' }, 'Groups'),
     item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
     ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
@@ -130,11 +130,12 @@ function androidHub() {
   const name = h('input', { type: 'text', maxlength: 40, placeholder: 'Phone name (optional)', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); make.click(); } } });
   const make = h('button', { type: 'button', class: 'btn primary', onclick: () => act(() => call('android_create', { name: name.value }), () => { name.value = ''; }) }, '+ New phone');
   const studio = h('button', { type: 'button', class: 'btn', hidden: true, onclick: () => call('android_studio') }, 'Get Android Studio');
+  const advanced = h('button', { type: 'button', class: 'btn', onclick: createAvd }, 'Create custom emulator');
   const m = modal({ title: 'Android Emulator', big: true,
     text: "Google's official Android Emulator. Make as many phones as you like; each has its own apps and sign-ins. They aren't linked to any profile.",
     body: h('div', {}, warn, h('div', { class: 'android-new' }, name, make), say, list),
     acts: [{ label: 'Refresh', run: () => { draw(); return false; } }, { label: 'Close', main: true, run: () => {} }] });
-  m.box.querySelector('.acts')?.prepend(studio);
+  m.box.querySelector('.acts')?.prepend(studio, advanced);
   let timer = null;
   async function act(work, after) {
     try { const r = await work(); if (r) say.textContent = r; if (after) after(); } catch (e) { say.textContent = e.message; }
@@ -149,6 +150,7 @@ function androidHub() {
     warn.hidden = !s.accel_warning; warn.textContent = s.accel_warning || '';
     studio.hidden = !!s.installed;
     make.disabled = !!job.running || !s.installed;
+    advanced.disabled = !!job.running;
     make.textContent = s.template ? `+ New phone (copy of ${s.template})` : '+ New phone';
     list.replaceChildren(...(s.phones || []).map(ph => h('div', { class: 'fleet-row' },
       h('b', {}, '📱 ' + ph.name), ph.template ? h('span', { class: 'badge' }, 'Template') : '',
@@ -162,6 +164,13 @@ function androidHub() {
            h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Delete phone?', `Delete ${ph.name}? Its apps, sign-ins and files are removed for good.`, 'Delete', () => act(() => call('android_delete', { name: ph.name })), true) }, 'Delete')])));
     clearTimeout(timer);
     timer = setTimeout(draw, job.running ? 1500 : 5000);
+  }
+  function createAvd() {
+    modal({ title: 'Create Android emulator', text: 'The Android SDK system image must already be installed in Android Studio > SDK Manager.', body: h('div', {},
+      field('Emulator name', 'name', 'Trickster_Pixel_API_35'), field('Installed system image package', 'image', 'system-images;android-35;google_apis;x86_64'), field('Android Studio device ID', 'device', 'pixel_8')),
+      acts: [{ label: 'Cancel' }, { label: 'Create', main: true, run: async x => {
+        await call('emulator_create', { name: x.get('name'), system_image: x.get('image'), device: x.get('device') }); await draw(); status('Android emulator created.', 'ok');
+      } }] });
   }
   draw();
 }
@@ -288,30 +297,39 @@ function teamHub() {
   }
   draw();
 }
-// ---- device fleet, Android virtual devices and scheduled website research ----
-async function fleetHub() {
-  const body = h('div');
-  const m = modal({ title: 'Fleet & Scheduler', big: true, body, text: 'Manage Android SDK emulators on this computer and schedule permitted public-website research.' });
+// ---- Fleet Schedule: device inventory and permitted website research only ----
+async function fleetSchedule() {
+  const body = h('div', {}, h('p', { class: 'note', role: 'status' }, 'Loading schedules…'));
+  const m = modal({ title: 'Fleet Schedule', big: true, body,
+    text: 'Manage this computer’s website research schedules and view the device inventory.',
+    acts: [{ label: 'Close' }, { label: 'Refresh', run: () => draw() },
+      { label: 'Add website schedule', main: true, run: () => { addScrape(); return false; } }] });
   const section = (name, hint) => h('div', {}, h('h3', {}, name), hint && h('p', {}, hint));
-  const action = async (label, work) => { try { status(label, 'busy'); await work(); await draw(); status('Fleet updated.', 'ok'); } catch (e) { m.say(e.message); status(e.message, 'bad'); } };
+  const action = async (label, work) => {
+    try { m.say(''); status(label, 'busy'); await work(); if (await draw() !== false) status('Schedule updated.', 'ok'); }
+    catch (e) { m.say(e.message); status(e.message, 'bad'); }
+  };
   async function draw() {
-    let s; try { s = await call('fleet_state'); } catch (e) { m.say(e.message); return; }
-    const devices = h('div', { class: 'fleet-rows' }, (s.devices || []).map(d => h('div', { class: 'fleet-row' }, h('b', {}, d.display_name || d.device_id), h('span', {}, (d.platform || '') + ' · ' + (d.device_class || '') + ' · ' + (d.status || 'unknown')))));
-    const avds = h('div', { class: 'fleet-rows' }, (s.emulators || []).map(a => h('div', { class: 'fleet-row' }, h('b', {}, a.name), h('span', {}, a.status),
-      a.status === 'running' ? h('button', { class: 'btn small', onclick: () => action('Stopping emulator…', () => call('emulator_stop', { name: a.name })) }, 'Stop') : h('button', { class: 'btn primary small', onclick: () => action('Starting emulator…', () => call('emulator_start', { name: a.name })) }, 'Start'),
-      h('button', { class: 'btn small', onclick: () => confirmBox('Delete emulator?', 'Delete ' + a.name + ' and its local virtual-device configuration?', 'Delete', () => action('Deleting emulator…', () => call('emulator_delete', { name: a.name })), true) }, 'Delete'))));
-    const jobs = h('div', { class: 'fleet-rows' }, (s.scrape_jobs || []).map(j => h('div', { class: 'fleet-row' },
+    if (!m.box.isConnected) return;
+    let s;
+    try { s = await call('fleet_schedule_state'); } catch (e) { body.replaceChildren(); m.say(e.message); status(e.message, 'bad'); return false; }
+    if (!m.box.isConnected) return;
+    m.say('');
+    const rows = s.devices || [], scheduled = s.scrape_jobs || [];
+    const enabled = scheduled.filter(j => j.enabled).length;
+    const devices = h('div', { class: 'fleet-rows' }, rows.length ? rows.map(d => h('div', { class: 'fleet-row' }, h('b', {}, d.display_name || d.device_id), h('span', {}, (d.platform || '') + ' · ' + (d.device_class || '') + ' · ' + (d.status || 'unknown')))) : h('p', {}, 'No devices in the inventory.'));
+    const jobs = h('div', { class: 'fleet-rows' }, scheduled.length ? scheduled.map(j => h('div', { class: 'fleet-row' },
       h('div', {}, h('b', {}, j.name), h('div', { class: 'tiny' }, j.url), h('span', {}, j.interval_minutes + ' min · ' + (j.last_status || 'queued') + (j.enabled ? '' : ' · paused'))),
-      h('button', { class: 'btn small', onclick: () => action('Running scrape…', () => call('scrape_run', { id: j.id })) }, 'Run'),
-      h('button', { class: 'btn small', onclick: () => action('Updating schedule…', () => call('scrape_toggle', { id: j.id, enabled: !j.enabled })) }, j.enabled ? 'Pause' : 'Resume'),
-      h('button', { class: 'btn small', onclick: async () => { const r = await call('scrape_result', { id: j.id }); if (!r || !r.url) { m.say('No successful scrape result yet.'); return; } showScrapeResult(r); } }, 'Results'),
-      h('button', { class: 'btn small', onclick: () => confirmBox('Delete schedule?', 'Delete ' + j.name + '? Existing result files are kept.', 'Delete', () => action('Deleting schedule…', () => call('scrape_delete', { id: j.id })), true) }, 'Delete'))));
+      h('button', { type: 'button', class: 'btn small', onclick: () => action('Running scrape…', () => call('scrape_run', { id: j.id })) }, 'Run'),
+      h('button', { type: 'button', class: 'btn small', onclick: () => action('Updating schedule…', () => call('scrape_toggle', { id: j.id, enabled: !j.enabled })) }, j.enabled ? 'Pause' : 'Resume'),
+      h('button', { type: 'button', class: 'btn small', onclick: async () => {
+        try { const r = await call('scrape_result', { id: j.id }); if (!r || !r.url) { m.say('No successful scrape result yet.'); return; } showScrapeResult(r); }
+        catch (e) { m.say(e.message); }
+      } }, 'Results'),
+      h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Delete schedule?', 'Delete ' + j.name + '? Existing result files are kept.', 'Delete', () => action('Deleting schedule…', () => call('scrape_delete', { id: j.id })), true) }, 'Delete'))) : h('p', {}, 'No website schedules yet.'));
     body.replaceChildren(section('Devices', 'This computer is shown as online. Other entries are inventory records until secure device pairing is implemented.'), devices,
-      section('Android emulators', 'For new phones, copies with apps, templates and more, use Android Emulator in the side menu.'),
-      s.emulator_error ? h('p', { class: 'note bad' }, s.emulator_error) : avds,
-      h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: createAvd }, 'Create emulator'), h('button', { class: 'btn', onclick: draw }, 'Refresh')),
-      section('Website scraper scheduler', 'Runs while Trickster is open. It respects robots.txt and public-site restrictions; it does not log in or bypass access controls.'), jobs,
-      h('div', { class: 'acts' }, h('button', { class: 'btn primary', onclick: addScrape }, 'Add website schedule')));
+      section('Website research schedules', 'Runs while Trickster is open. It respects robots.txt and public-site restrictions; it does not log in or bypass access controls.'), jobs,
+      h('p', { class: 'note', role: 'status' }, `Schedules: ${scheduled.length} · Enabled: ${enabled} · Paused: ${scheduled.length - enabled}`));
   }
   function showScrapeResult(r) {
     const text = 'Title: ' + (r.title || '') + '\nURL: ' + r.url + '\nFetched: ' + r.fetched_at + '\nKeyword matches: ' + (r.keyword_matches || []).join(', ') + '\n\n' + (r.text || '') + '\n\nLINKS\n' + (r.links || []).join('\n');
@@ -322,14 +340,7 @@ async function fleetHub() {
       field('Job name', 'name', ''), field('Website URL', 'url', '', { placeholder: 'https://example.com/' }),
       field('Interval in minutes (15–10080)', 'interval', '60', { type: 'number', min: '15', max: '10080' }), field('Keywords to flag (comma-separated, optional)', 'keywords', '')),
       acts: [{ label: 'Cancel' }, { label: 'Add schedule', main: true, run: async x => {
-        await call('scrape_add', { name: x.get('name'), url: x.get('url'), interval_minutes: Number(x.get('interval')), keywords: x.get('keywords') }); await draw(); status('Website scrape scheduled.', 'ok');
-      } }] });
-  }
-  function createAvd() {
-    modal({ title: 'Create Android emulator', text: 'The Android SDK system image must already be installed in Android Studio > SDK Manager.', body: h('div', {},
-      field('Emulator name', 'name', 'Trickster_Pixel_API_35'), field('Installed system image package', 'image', 'system-images;android-35;google_apis;x86_64'), field('Android Studio device ID', 'device', 'pixel_8')),
-      acts: [{ label: 'Cancel' }, { label: 'Create', main: true, run: async x => {
-        await call('emulator_create', { name: x.get('name'), system_image: x.get('image'), device: x.get('device') }); await draw(); status('Android emulator created.', 'ok');
+        await call('scrape_add', { name: x.get('name'), url: x.get('url'), interval_minutes: Number(x.get('interval')), keywords: x.get('keywords') }); if (await draw() !== false) status('Website scrape scheduled.', 'ok');
       } }] });
   }
   await draw();
