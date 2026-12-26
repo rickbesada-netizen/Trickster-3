@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
+import tempfile
+from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
 
@@ -28,12 +31,33 @@ def load() -> tuple[str, str]:
         theme, layout = data.get("theme"), data.get("layout")
     except (OSError, ValueError, AttributeError):
         theme = layout = None
-    return (theme if theme in THEMES else "trickster", layout if layout in LAYOUTS else "table")
+    return (
+        theme if isinstance(theme, str) and theme in THEMES else "trickster",
+        layout if isinstance(layout, str) and layout in LAYOUTS else "table",
+    )
 
 
 def save(theme: str, layout: str) -> None:
     _FILE.parent.mkdir(parents=True, exist_ok=True)
-    _FILE.write_text(json.dumps({"theme": theme, "layout": layout}), encoding="utf-8")
+    # Write beside the destination so a failed or interrupted write does not
+    # truncate the existing appearance settings.
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=_FILE.parent,
+            prefix=f".{_FILE.name}.", suffix=".tmp", delete=False,
+        ) as temp:
+            temp_path = Path(temp.name)
+            json.dump({"theme": theme, "layout": layout}, temp)
+            temp.flush()
+            os.fsync(temp.fileno())
+        os.replace(temp_path, _FILE)
+    finally:
+        if temp_path is not None:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def apply(root: tk.Tk, theme: str, layout: str) -> dict:
