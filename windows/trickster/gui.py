@@ -4,6 +4,7 @@ import getpass
 import platform
 import shutil
 import threading
+import urllib.parse
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -17,13 +18,14 @@ from .credentials import delete_proxy_password, get_proxy_password, set_proxy_pa
 from .fingerprints import apply_device_preset, apply_random_device_preset, available_locales, available_presets
 from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, remove_device, save_device, start_emulator, stop_emulator
 from . import scraper_scheduler
+from .fleet_scheduler import FleetController
 from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, start_scheduler, stop_scheduler, update_job
 from .diagnostics import collect_diagnostics
 from .launcher import launch_firefox, open_firefox
 from .updater import UpdateError, available_update, download as download_update, open_installer
 from .version import BUILD_NUMBER, VERSION
 from .profiles import (
-    create_profile, delete_profile, duplicate_profile, export_profile,
+    PROFILE_ROOT, create_profile, delete_profile, duplicate_profile, export_profile,
     import_profile, list_profiles, load_profile, save_profile, cleanup_temporary_profiles, profile_path,
 )
 from .session_migration import migrate_chromium_cookies
@@ -42,6 +44,8 @@ class TricksterWindow:
         self.platform = "windows" if platform.system() == "Windows" else "macos"
         self.cloud = CloudSync()
         self.api_server = None
+        self.api_token = ""
+        self._fleet_controller = FleetController(PROFILE_ROOT.parent / "fleet-config.json")
         self.drivers = []
 
         self.theme, self.layout = appearance.load()
@@ -127,6 +131,7 @@ class TricksterWindow:
 
     def _leave(self) -> None:
         self.root.withdraw(); self.root.update_idletasks()
+        self._fleet_controller.stop(wait=True)
         stop_scheduler()
         guard.close_all()
         self.root.destroy()
@@ -861,6 +866,14 @@ class TricksterWindow:
         ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
         refresh_avds()
 
+    def _ensure_fleet_api(self, api_url: str) -> str:
+        port = urllib.parse.urlsplit(api_url).port
+        if self.api_server is None:
+            self.api_server, self.api_token = start_api_server(port)
+        elif self.api_server.server_address[1] != port:
+            raise ValueError(f"The API is running on port {self.api_server.server_address[1]}; update api_url.")
+        return self.api_token
+
     def fleet_schedule(self) -> None:
         """Edit the local fleet configuration, using the selected colour theme."""
         window = tk.Toplevel(self.root)
@@ -869,7 +882,7 @@ class TricksterWindow:
         window.transient(self.root)
         frame = ttk.Frame(window, padding=16); frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Fleet Schedule", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(frame, text="Edit the JSON for authorised public website research jobs, save, then start or stop the fleet. Jobs run while Trickster is open.",
+        ttk.Label(frame, text="Configure this laptop’s portion of the QA fleet (machine_index 0–12). Eight hours active, sixteen hours idle, four QA passes each day.",
                   style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(4, 14))
         ttk.Label(frame, text="Fleet configuration JSON").pack(anchor="w", pady=(0, 6))
         colours = self.colours
@@ -878,7 +891,7 @@ class TricksterWindow:
                          highlightbackground=colours["border"], highlightcolor=colours["accent"], highlightthickness=1)
         editor.pack(fill="both", expand=True)
         message, summary = tk.StringVar(), tk.StringVar()
-        ttk.Label(frame, text="Use the jobs array. Omit id for a new job; keep existing ids when editing. Stop fleet pauses automatic jobs; running requests may finish.",
+        ttk.Label(frame, text="Blank api_token uses the local API vault; blank profile_ids uses local inventory. Campaign kinds: profile_integrity, privacy_regression, local_endpoint. Stop before editing.",
                   style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(7, 4))
         ttk.Label(frame, textvariable=message, style="Muted.TLabel", wraplength=700).pack(anchor="w")
         ttk.Label(frame, textvariable=summary, style="Muted.TLabel", wraplength=700).pack(anchor="w", pady=(8, 4))
@@ -886,8 +899,15 @@ class TricksterWindow:
 
         def show_status(s):
             summary.set(" | ".join(f"{label}: {s[key]}" for label, key in (
-                ("Active", "active"), ("Schedules", "scheduled"), ("Enabled", "enabled"),
-                ("Paused", "paused"), ("Running", "running"), ("Completed", "completed"), ("Failed", "failed"))))
+                ("Active", "active"), ("Machine", "machine"), ("Pass", "pass_number"),
+                ("Assigned", "assigned"), ("Running", "running"), ("Completed", "completed"), ("Failed", "failed"),
+                ("Phase", "phase"))) + (f"\nNext transition: {s['next_start']}" if s["next_start"] else "") +
+                (f"\nLast error: {s['last_error']}" if s["last_error"] else ""))
+            active = s["active"]
+            editor.configure(state="disabled" if active or expected is None else "normal")
+            save_btn.configure(state="disabled" if active or expected is None else "normal")
+            start_btn.configure(state="disabled" if active or expected is None else "normal")
+            stop_btn.configure(state="normal" if active else "disabled")
 
         def apply_config(r):
             nonlocal expected
@@ -900,17 +920,17 @@ class TricksterWindow:
             if expected is None:
                 return
             try:
-                apply_config(scraper_scheduler.fleet_config_save(editor.get("1.0", "end-1c"), expected, start=start))
-                if start:
-                    start_scheduler()
+                raw = editor.get("1.0", "end-1c")
+                result = self._fleet_controller.start(raw, expected, self._ensure_fleet_api) if start else self._fleet_controller.save(raw, expected)
+                apply_config(result)
                 message.set("Fleet started." if start else "Configuration saved.")
             except Exception as exc:
                 messagebox.showerror("Fleet Schedule", str(exc), parent=window)
 
         def stop():
             try:
-                show_status(scraper_scheduler.set_fleet_active(False))
-                message.set("Fleet stopped. Automatic schedules are paused.")
+                show_status(self._fleet_controller.stop())
+                message.set("Stop requested. No new QA checks will start.")
             except Exception as exc:
                 messagebox.showerror("Fleet Schedule", str(exc), parent=window)
 
@@ -918,18 +938,21 @@ class TricksterWindow:
             if not window.winfo_exists():
                 return
             try:
-                show_status(scraper_scheduler.scheduler_status())
+                show_status(self._fleet_controller.status())
             except Exception as exc:
                 summary.set(f"Status unavailable: {exc}")
             window.after(1500, poll)
 
         actions = ttk.Frame(frame); actions.pack(fill="x", pady=(10, 0))
-        ttk.Button(actions, text="Start fleet", style="Primary.TButton", command=lambda: save(True)).pack(side="right")
-        ttk.Button(actions, text="Stop fleet", command=stop).pack(side="right", padx=8)
-        ttk.Button(actions, text="Save configuration", command=save).pack(side="right")
+        start_btn = ttk.Button(actions, text="Start fleet", style="Primary.TButton", command=lambda: save(True))
+        start_btn.pack(side="right")
+        stop_btn = ttk.Button(actions, text="Stop fleet", command=stop)
+        stop_btn.pack(side="right", padx=8)
+        save_btn = ttk.Button(actions, text="Save configuration", command=save)
+        save_btn.pack(side="right")
         ttk.Button(actions, text="Close", command=window.destroy).pack(side="right", padx=8)
         try:
-            apply_config(scraper_scheduler.fleet_config_read())
+            apply_config(self._fleet_controller.read())
         except Exception as exc:
             editor.configure(state="disabled")
             message.set(str(exc))
@@ -1050,6 +1073,14 @@ class TricksterWindow:
         ttk.Button(actions, text="Pause / resume", command=toggle).pack(side="left")
         ttk.Button(actions, text="View latest results", command=results).pack(side="left", padx=6)
         ttk.Button(actions, text="Delete schedule", command=remove).pack(side="left")
+        def set_website_active(active):
+            try:
+                scraper_scheduler.set_fleet_active(active)
+                status.set("Automatic website scheduling " + ("resumed." if active else "paused."))
+            except Exception as exc:
+                messagebox.showerror("Website Scheduler", str(exc), parent=window)
+        ttk.Button(actions, text="Pause all", command=lambda: set_website_active(False)).pack(side="left", padx=6)
+        ttk.Button(actions, text="Resume all", command=lambda: set_website_active(True)).pack(side="left")
         ttk.Button(actions, text="Close", command=window.destroy).pack(side="right")
         refresh()
 
@@ -1063,13 +1094,16 @@ class TricksterWindow:
         if self.api_server is not None or not self._api_flag().exists():
             return
         try:
-            self.api_server, _ = start_api_server()
+            self.api_server, self.api_token = start_api_server()
             self.status.set("Local automation API running on 127.0.0.1:8765")
         except Exception as exc:  # noqa: BLE001
             self.status.set(f"Automation API couldn't start: {exc}")
 
     def automation_api(self) -> None:
         if self.api_server is not None:
+            if self._fleet_controller.status()["active"]:
+                messagebox.showinfo("Automation API", "Stop Fleet Schedule before turning off its local API.", parent=self.root)
+                return
             self.api_server.shutdown()
             self.api_server.server_close()
             self.api_server = None
@@ -1079,6 +1113,7 @@ class TricksterWindow:
             return
         try:
             self.api_server, token = start_api_server()
+            self.api_token = token
             try:
                 self._api_flag().parent.mkdir(parents=True, exist_ok=True); self._api_flag().write_text("1", encoding="utf-8")
             except OSError: pass

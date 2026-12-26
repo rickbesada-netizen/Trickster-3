@@ -27,6 +27,7 @@ from .launcher import launch_firefox, open_firefox
 from . import proxy_relay
 from .fleet import create_emulator, delete_emulator, discover_emulators, list_devices, start_emulator, stop_emulator
 from . import scraper_scheduler
+from .fleet_scheduler import FleetController
 from .scraper_scheduler import add_job, delete_job as delete_scrape_job, latest_result, list_jobs, run_job, start_scheduler, stop_scheduler, update_job
 from .security import has_app_pin, remove_app_pin, set_app_pin, verify_app_pin
 from .updater import UpdateError, available_update, download, open_installer
@@ -89,6 +90,7 @@ class Api:
         self._used: set[str] = set()
         self._progress = ""
         self._pulling = threading.Lock()
+        self._fleet_controller = FleetController(store.PROFILE_ROOT.parent / "fleet-config.json")
         start_scheduler()
         guard.on_closed = lambda name, reason: self._say(
             f"{name} was closed because {reason}. Open it again to carry on. The filter will be back on.", "filter")
@@ -770,8 +772,11 @@ class Api:
         if on and self._server is None:
             self._server, self._token = start_api_server()
         elif not on and self._server is not None:
+            if self._fleet_controller.status()["active"]:
+                raise Problem("Stop Fleet Schedule before turning off its local API.")
             self._server.shutdown(); self._server.server_close(); self._server = None
-        return {"on": self._server is not None, "address": "http://127.0.0.1:8765", "token": self._token if self._server else ""}
+        port = self._server.server_address[1] if self._server else 8765
+        return {"on": self._server is not None, "address": f"http://127.0.0.1:{port}", "token": self._token if self._server else ""}
 
     # ---- device fleet, Android emulators and website research scheduler ----
     # ---- Android Emulator (Google's official emulator; same as Trickster 2) ----
@@ -808,22 +813,34 @@ class Api:
         import webbrowser
         webbrowser.open(android_emulator.ANDROID_STUDIO_URL)
 
+    def _ensure_fleet_api(self, api_url: str) -> str:
+        port = urllib.parse.urlsplit(api_url).port
+        if self._server is None:
+            self._server, self._token = start_api_server(port)
+        elif self._server.server_address[1] != port:
+            raise Problem(f"The local API is already on port {self._server.server_address[1]}. Update api_url or stop and restart the API.")
+        return self._token
+
     def _do_fleet_config_read(self) -> dict[str, Any]:
-        return scraper_scheduler.fleet_config_read()
+        return self._fleet_controller.read()
 
     def _do_fleet_config_save(self, text: str, expected_text: str) -> dict[str, Any]:
-        return scraper_scheduler.fleet_config_save(text, expected_text)
+        return self._fleet_controller.save(text, expected_text)
 
     def _do_fleet_status(self) -> dict[str, Any]:
-        return scraper_scheduler.scheduler_status()
+        return self._fleet_controller.status()
 
     def _do_fleet_start(self, text: str, expected_text: str) -> dict[str, Any]:
-        result = scraper_scheduler.fleet_config_save(text, expected_text, start=True)
-        start_scheduler()
-        return result
+        return self._fleet_controller.start(text, expected_text, self._ensure_fleet_api)
 
     def _do_fleet_stop(self) -> dict[str, Any]:
-        return scraper_scheduler.set_fleet_active(False)
+        return self._fleet_controller.stop()
+
+    def _do_website_scheduler_status(self) -> dict[str, Any]:
+        return scraper_scheduler.scheduler_status()
+
+    def _do_website_scheduler_active(self, active: bool) -> dict[str, Any]:
+        return scraper_scheduler.set_fleet_active(bool(active))
 
     def _do_fleet_schedule_state(self) -> dict[str, Any]:
         """Read schedules without scanning the Android SDK or starting emulator work."""
@@ -962,6 +979,7 @@ class Api:
     def _do_quit(self) -> None:
         self._leaving = True
         self._agent.stop()
+        self._fleet_controller.stop(wait=True)
         stop_scheduler()
         guard.close_all()
         if self._window is not None:
@@ -1045,6 +1063,7 @@ def main() -> None:
     if smoke:
         threading.Thread(target=_smoke, args=(api, window, Path(smoke)), daemon=True).start()
     webview.start(gui="edgechromium" if platform.system() == "Windows" else None)
+    api._fleet_controller.stop(wait=True)
     stop_scheduler()
     guard.close_all()
 

@@ -302,36 +302,40 @@ async function fleetSchedule() {
   const editor = h('textarea', { name: 'fleet-json', rows: 13, spellcheck: 'false', disabled: true, 'aria-label': 'Fleet configuration JSON' });
   const message = h('p', { class: 'note', role: 'status' }, 'Loading configuration…');
   const summary = h('p', { class: 'fleet-status', role: 'status' }, 'Checking status…');
-  let expectedText = null, busy = false;
+  let expectedText = null, busy = false, active = false;
   const m = modal({ title: 'Fleet Schedule', big: true,
-    text: 'Configure this computer’s authorised website research jobs. Edit the JSON, save the configuration, then start or stop the scheduler. Jobs run while Trickster is open.',
+    text: 'Run this computer’s portion of the authorised fleet QA plan. Use the same ordered profile IDs on each laptop and its own machine_index (0–12). The daily schedule is eight hours active, sixteen hours idle, with four QA passes.',
     body: h('div', {}, h('label', { class: 'field fleet-config' }, h('span', {}, 'Fleet configuration JSON'), editor),
-      h('p', { class: 'hint' }, 'Use the jobs array for authorised public websites. Omit id for a new job; keep existing ids when editing. Saving while active applies immediately. Stop fleet pauses automatic jobs; any request already running may finish.'),
+      h('p', { class: 'hint' }, 'Leave api_token empty to use the local API’s secure vault. Blank profile_ids uses this computer’s inventory. Campaign kinds: profile_integrity, privacy_regression, local_endpoint (loopback test URL only). Stop the fleet before editing. Existing clip playback campaigns require conversion to QA jobs.'),
       message, summary),
     acts: [{ label: 'Close' }, { label: 'Save configuration', run: () => change('fleet_config_save') },
       { label: 'Stop fleet', danger: true, run: () => change('fleet_stop') },
-      { label: 'Start fleet', main: true, run: () => change('fleet_start') }] });
+      { label: 'Start fleet', run: () => change('fleet_start') }] });
   m.box.classList.add('fleet-config-modal');
   const [, saveButton, stopButton, startButton] = m.box.querySelectorAll('.acts button');
+  startButton.classList.add('primary');
   function buttons() {
-    editor.disabled = busy || expectedText === null;
-    saveButton.disabled = startButton.disabled = busy || expectedText === null;
-    stopButton.disabled = busy;
+    editor.disabled = busy || expectedText === null || active;
+    saveButton.disabled = startButton.disabled = busy || expectedText === null || active;
+    stopButton.disabled = busy || !active;
   }
   function showStatus(s) {
-    summary.textContent = `Active: ${s.active} | Schedules: ${s.scheduled} | Enabled: ${s.enabled} | Paused: ${s.paused} | Running: ${s.running} | Completed: ${s.completed} | Failed: ${s.failed}`;
+    active = !!s.active;
+    summary.textContent = `Active: ${s.active} | Machine: ${s.machine ?? '—'} | Pass: ${s.pass_number}/4 | Assigned: ${s.assigned} | Running: ${s.running} | Completed: ${s.completed} | Failed: ${s.failed} | ${s.phase}` +
+      (s.next_start ? '\nNext transition: ' + s.next_start : '') + (s.last_error ? '\nLast error: ' + s.last_error : '');
+    buttons();
   }
   function applyConfig(r) {
     editor.value = expectedText = r.text;
     showStatus(r.status);
   }
   async function change(action) {
-    if (busy || (action !== 'fleet_stop' && expectedText === null)) return false;
+    if (busy || (action !== 'fleet_stop' && (expectedText === null || active))) return false;
     busy = true; buttons(); m.say(''); message.textContent = '';
     try {
       const r = await call(action, action === 'fleet_stop' ? {} : { text: editor.value, expected_text: expectedText });
       if (action === 'fleet_stop') showStatus(r); else applyConfig(r);
-      const label = action === 'fleet_start' ? 'Fleet started.' : action === 'fleet_stop' ? 'Fleet stopped. Automatic schedules are paused.' : 'Configuration saved.';
+      const label = action === 'fleet_start' ? 'Fleet started.' : action === 'fleet_stop' ? 'Stop requested. Active QA checks will finish; no new checks will start.' : 'Configuration saved.';
       message.textContent = label; status(label, 'ok');
     } catch (e) { m.say(e.message); status(e.message, 'bad'); }
     finally { busy = false; buttons(); }
@@ -348,7 +352,7 @@ async function fleetSchedule() {
   busy = true; buttons();
   try {
     applyConfig(await call('fleet_config_read'));
-    message.textContent = 'Edit the configuration to add or update jobs.';
+    message.textContent = 'Edit this machine’s configuration, then save or start the fleet.';
   } catch (e) { m.say(e.message); message.textContent = ''; }
   finally { busy = false; buttons(); if (expectedText !== null && m.box.isConnected) editor.focus(); }
   poll();
@@ -360,6 +364,8 @@ async function websiteScheduler() {
   const m = modal({ title: 'Website Scheduler', big: true, body,
     text: 'Manage this computer’s website research schedules and view the device inventory.',
     acts: [{ label: 'Close' }, { label: 'Refresh', run: () => draw() },
+      { label: 'Pause all', run: () => action('Pausing website scheduling…', () => call('website_scheduler_active', { active: false })) },
+      { label: 'Resume all', run: () => action('Resuming website scheduling…', () => call('website_scheduler_active', { active: true })) },
       { label: 'Add website schedule', main: true, run: () => { addScrape(); return false; } }] });
   const section = (name, hint) => h('div', {}, h('h3', {}, name), hint && h('p', {}, hint));
   const action = async (label, work) => {
@@ -369,7 +375,7 @@ async function websiteScheduler() {
   async function draw() {
     if (!m.box.isConnected) return;
     let s;
-    try { s = await call('fleet_schedule_state'); } catch (e) { body.replaceChildren(); m.say(e.message); status(e.message, 'bad'); return false; }
+    try { s = await call('fleet_schedule_state'); s.scheduler = await call('website_scheduler_status'); } catch (e) { body.replaceChildren(); m.say(e.message); status(e.message, 'bad'); return false; }
     if (!m.box.isConnected) return;
     m.say('');
     const rows = s.devices || [], scheduled = s.scrape_jobs || [];
@@ -386,7 +392,7 @@ async function websiteScheduler() {
       h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Delete schedule?', 'Delete ' + j.name + '? Existing result files are kept.', 'Delete', () => action('Deleting schedule…', () => call('scrape_delete', { id: j.id })), true) }, 'Delete'))) : h('p', {}, 'No website schedules yet.'));
     body.replaceChildren(section('Devices', 'This computer is shown as online. Other entries are inventory records until secure device pairing is implemented.'), devices,
       section('Website research schedules', 'Runs while Trickster is open. It respects robots.txt and public-site restrictions; it does not log in or bypass access controls.'), jobs,
-      h('p', { class: 'note', role: 'status' }, `Schedules: ${scheduled.length} · Enabled: ${enabled} · Paused: ${scheduled.length - enabled}`));
+      h('p', { class: 'note', role: 'status' }, `Automatic scheduling: ${s.scheduler.active ? "active" : "paused"} · Schedules: ${scheduled.length} · Enabled: ${enabled} · Paused: ${scheduled.length - enabled}`));
   }
   function showScrapeResult(r) {
     const text = 'Title: ' + (r.title || '') + '\nURL: ' + r.url + '\nFetched: ' + r.fetched_at + '\nKeyword matches: ' + (r.keyword_matches || []).join(', ') + '\n\n' + (r.text || '') + '\n\nLINKS\n' + (r.links || []).join('\n');

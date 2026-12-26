@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,6 +72,18 @@ class DesktopTests(unittest.TestCase):
                 mock.patch.object(desktop, "discover_emulators") as discover:
             self.assertEqual(self.ok("fleet_schedule_state"), {"devices": devices, "scrape_jobs": jobs})
             discover.assert_not_called()
+
+    def test_fleet_uses_legacy_configuration_and_dedicated_controller(self):
+        result = self.ok("fleet_config_read")
+        self.assertEqual(set(json.loads(result["text"])), {"machine_index", "timezone", "operating_hour",
+                         "api_url", "api_token", "profile_ids", "campaigns"})
+        self.assertFalse(result["status"]["active"])
+        with mock.patch.object(self.api._fleet_controller, "start", return_value=result) as start, \
+                mock.patch.object(self.api._fleet_controller, "stop", return_value=result["status"]) as stop:
+            self.assertEqual(self.ok("fleet_start", text=result["text"], expected_text=result["text"]), result)
+            start.assert_called_once_with(result["text"], result["text"], self.api._ensure_fleet_api)
+            self.assertEqual(self.ok("fleet_stop"), result["status"])
+            stop.assert_called_once_with()
 
     def test_the_screen_is_one_self_contained_page(self):
         html = desktop.page()
