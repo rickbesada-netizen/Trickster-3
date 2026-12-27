@@ -25,6 +25,7 @@ from .backups import create_backup, restore_backup
 from .cloud_sync import CloudSync
 from .devices import Agent
 from . import tasks as taskstore
+from . import autosignin
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .launcher import launch_firefox, open_firefox
 from . import proxy_relay
@@ -94,6 +95,7 @@ class Api:
         self._progress = ""
         self._pulling = threading.Lock()
         self._fleet_controller = FleetController(store.PROFILE_ROOT.parent / "fleet-config.json")
+        autosignin.configure(store.PROFILE_ROOT.parent / "autosignin")
         start_scheduler()
         guard.on_closed = lambda name, reason: self._say(
             f"{name} was closed because {reason}. Open it again to carry on. The filter will be back on.", "filter")
@@ -1057,6 +1059,36 @@ class Api:
             added += 1
         taskstore.save_tasks(existing)
         return {"added": added}
+
+    # ---- Auto Sign-In (first-party session keeper) ----
+    # Keeps you signed in to YOUR OWN sites after one real login. Never logs
+    # in to third-party sites (Google/Instagram/etc.); stores no passwords.
+    def _do_autosignin_sites(self) -> dict:
+        return autosignin.api.sites()
+
+    def _do_autosignin_save_site(self, fields: dict) -> dict:
+        return autosignin.api.save_site(fields)
+
+    def _do_autosignin_delete_site(self, site_id: str) -> dict:
+        return autosignin.api.delete_site(site_id)
+
+    def _do_autosignin_export(self) -> dict:
+        return autosignin.api.export_config()
+
+    def _do_autosignin_import(self, text: str) -> dict:
+        return autosignin.api.import_config(text)
+
+    def _do_autosignin_sessions(self, site_id: str | None = None) -> dict:
+        return autosignin.api.session_list(site_id)
+
+    def _do_autosignin_renew(self, session_id: str, site_id: str | None = None) -> dict:
+        return autosignin.api.renew(session_id, site_id)
+
+    def _do_autosignin_revoke(self, session_id: str, site_id: str | None = None) -> dict:
+        return autosignin.api.revoke(session_id, site_id)
+
+    def _do_autosignin_login(self, site_id: str) -> dict:
+        return autosignin.api.login(site_id)
 
     # ---- Managed accounts ----
     def _do_managed(self) -> dict:

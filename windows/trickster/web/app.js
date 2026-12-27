@@ -112,7 +112,7 @@ function side() {
   $('side').replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
     h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
-    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet Schedule', false, fleetSchedule), item('Website Scheduler', false, websiteScheduler), item('Android Emulator', false, androidHub), item('My Computers', false, computersHub), item('Managed accounts', false, managedHub), item('Profile Task Manager', false, tasksHub), item('Team', false, teamHub),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet Schedule', false, fleetSchedule), item('Website Scheduler', false, websiteScheduler), item('Android Emulator', false, androidHub), item('My Computers', false, computersHub), item('Managed accounts', false, managedHub), item('Profile Task Manager', false, tasksHub), item('Auto Sign-In', false, autosigninHub), item('Team', false, teamHub),
     h('div', { class: 'label' }, 'Groups'),
     item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
     ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
@@ -232,6 +232,87 @@ function managedHub() {
   }
   draw();
 }
+// ---- Auto Sign-In: stay signed in to YOUR OWN sites after one login.
+// Never logs in to third-party sites (Google/Instagram/etc.); stores no passwords. ----
+function autosigninForm(site, onSave) {
+  site = site || {};
+  modal({ title: site.id ? 'Edit site' : 'Add a site', big: true,
+    text: 'A website you own and control (where you run the login). Register this redirect URL with your provider: http://127.0.0.1:8731/callback',
+    body: h('div', {},
+      field('Name', 'name', site.name || ''),
+      field('Website URL (https)', 'url', site.url || ''),
+      field('Login provider', 'provider', site.provider || ''),
+      field('Client ID', 'client_id', site.client_id || ''),
+      field('Client secret (optional, stored encrypted)', 'client_secret', '', { type: 'password' }),
+      field('Authorize endpoint', 'authorize_endpoint', site.authorize_endpoint || ''),
+      field('Token endpoint', 'token_endpoint', site.token_endpoint || ''),
+      field('Userinfo endpoint (optional)', 'userinfo_endpoint', site.userinfo_endpoint || ''),
+      field('Revoke endpoint (optional)', 'revoke_endpoint', site.revoke_endpoint || ''),
+      field('Scopes', 'scopes', site.scopes || 'openid profile offline_access'),
+      field('Access-token life (sec)', 'access_token_lifetime', site.access_token_lifetime || 3600, { type: 'number' }),
+      field('Refresh-token life (sec)', 'refresh_token_lifetime', site.refresh_token_lifetime || 1209600, { type: 'number' }),
+      field('Max session (sec)', 'max_session_seconds', site.max_session_seconds || 2592000, { type: 'number' })),
+    acts: [{ label: 'Cancel' }, { label: site.id ? 'Save' : 'Add', main: true, run: async m => {
+      const fields = { id: site.id || undefined, name: m.get('name'), url: m.get('url'),
+        provider: m.get('provider'), client_id: m.get('client_id'),
+        authorize_endpoint: m.get('authorize_endpoint'), token_endpoint: m.get('token_endpoint'),
+        userinfo_endpoint: m.get('userinfo_endpoint'), revoke_endpoint: m.get('revoke_endpoint'),
+        scopes: m.get('scopes'), access_token_lifetime: +m.get('access_token_lifetime') || 3600,
+        refresh_token_lifetime: +m.get('refresh_token_lifetime') || 1209600,
+        max_session_seconds: +m.get('max_session_seconds') || 2592000 };
+      const secret = m.get('client_secret'); if (secret) fields.client_secret = secret;
+      const r = await call('autosignin_save_site', { fields });
+      if (!r.ok) { alert(r.message || 'Could not save.'); return false; }
+      await onSave();
+    } }] });
+}
+function autosigninHub() {
+  const body = h('div'), say = h('p', { class: 'note' }, 'Loading\u2026');
+  const m = modal({ title: 'Auto Sign-In', big: true,
+    text: 'Stay signed in to your own websites after one login \u2014 skip the password on later visits. It never logs in to Google, Instagram, TikTok or other third-party sites for you, and stores no passwords.',
+    body: h('div', {}, say, body),
+    acts: [
+      { label: '+ Add a site', run: () => { autosigninForm({}, draw); return false; } },
+      { label: 'Import', run: () => { importAutosignin(draw); return false; } },
+      { label: 'Export', run: async () => { const r = await call('autosignin_export'); showExport(r.json || ''); return false; } },
+      { label: 'Close', main: true, run: () => {} }] });
+  const act = async work => { try { await work(); } catch (e) { say.textContent = e.message; } draw(); };
+  async function draw() {
+    if (!m.box.isConnected) return;
+    let s, sess;
+    try { s = await call('autosignin_sites'); sess = await call('autosignin_sessions'); }
+    catch (e) { say.textContent = e.message; return; }
+    const sites = (s && s.sites) || [], sessions = (sess && sess.sessions) || [];
+    say.textContent = sites.length ? '' : 'No sites yet. Click \u201c+ Add a site\u201d to register one of your own websites.';
+    body.replaceChildren(...sites.map(site => {
+      const mine = sessions.filter(x => x.site_id === site.id);
+      const sessEls = mine.length ? mine.map(x => h('div', { class: 'fleet-row' + (x.label === 'needs login' ? ' warn' : '') },
+        h('div', { style: 'flex:1' }, h('b', {}, x.subject || 'session'), h('span', { class: 'tiny' }, '  ' + x.label)),
+        h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('autosignin_renew', { session_id: x.id, site_id: site.id })) }, 'Renew'),
+        h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('autosignin_revoke', { session_id: x.id, site_id: site.id })) }, 'Revoke')))
+        : [h('div', { class: 'tiny' }, 'No active session yet \u2014 click \u201cLog in\u201d.')];
+      return h('div', { class: 'fleet-row', style: 'flex-direction:column;align-items:stretch' },
+        h('div', { style: 'display:flex;gap:8px;align-items:flex-start' },
+          h('div', { style: 'flex:1' }, h('b', {}, site.name), h('div', { class: 'tiny' },
+            [site.url, 'provider: ' + (site.provider || '\u2014'), site.configured ? 'config ready' : 'needs client ID + endpoints'].join(' \u00b7 '))),
+          h('button', { type: 'button', class: 'btn small primary', onclick: () => act(async () => { say.textContent = 'Opening your browser to sign in\u2026'; const r = await call('autosignin_login', { site_id: site.id }); if (!r.ok) alert(r.message || 'Login did not complete.'); }) }, 'Log in'),
+          h('button', { type: 'button', class: 'btn small', onclick: () => autosigninForm(site, draw) }, 'Edit'),
+          h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Remove site?', `Remove ${site.name}? This forgets its saved sessions here; your account itself is untouched.`, 'Remove', () => act(() => call('autosignin_delete_site', { site_id: site.id })), true) }, 'Delete')),
+        h('div', { style: 'margin-top:6px' }, ...sessEls));
+    }));
+  }
+  draw();
+}
+function importAutosignin(onDone) {
+  const area = h('textarea', { class: 'input', rows: '12', style: 'width:100%;font-family:monospace' });
+  modal({ title: 'Import Auto Sign-In config', big: true, body: area,
+    acts: [{ label: 'Cancel' }, { label: 'Import', main: true, run: async () => {
+      const r = await call('autosignin_import', { text: area.value });
+      if (!r.ok) { alert(r.message || 'Import failed.'); return false; }
+      await onDone();
+    } }] });
+}
+
 // ---- Profile Task Manager: to-do items for profiles. Scheduling is reminders; opening a URL is manual + confirmed. ----
 const TASK_TYPES = { open_url: 'Open website', availability_check: 'Availability check', site_test: 'Test my own site', reminder: 'Reminder only' };
 const TASK_PRIOS = { high: 'High', normal: 'Normal', low: 'Low' };
