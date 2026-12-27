@@ -1138,6 +1138,11 @@ class Api:
                 opened += 1
             except Exception as exc:
                 failed.append(f"{names.get(pid, pid)}: {exc}")
+            # Stagger launches so each window appears and gets its own numbered
+            # taskbar icon before the next opens (simultaneous windows can be
+            # mis-labelled, leaving one with the plain Chromium icon).
+            if pid != targets[-1]:
+                time.sleep(1.2)
         t["status"] = "running" if opened else t["status"]
         self._log(t, f"opened {opened} profile(s)" + (f"; {len(failed)} failed" if failed else ""))
         taskstore.save_tasks(tasks)
