@@ -5,12 +5,28 @@ import json
 import os
 import platform
 import re
+import ssl
 import subprocess
 import urllib.request
 from pathlib import Path
 from typing import Any
 
 from .version import BUILD_NUMBER
+
+
+def _ssl_context():
+    """SSL context that can verify GitHub's certificate in the packaged app.
+    Without a bundled CA store, urlopen fails with
+    'CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate'.
+    certifi ships a CA bundle that PyInstaller bundles with the exe."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:  # noqa: BLE001
+        return ssl.create_default_context()
+
+
+_SSL = _ssl_context()
 
 RELEASE_API = "https://api.github.com/repos/rickbesada-netizen/Trickster-3/releases/tags/desktop"
 
@@ -25,7 +41,7 @@ def latest_release(timeout: int = 8) -> dict[str, Any]:
         "User-Agent": "Trickster-3-Updater",
     })
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout, context=_SSL) as response:
             data = json.loads(response.read().decode("utf-8"))
     except Exception as exc:
         raise UpdateError("Couldn't check for updates. Check your internet connection and try again.") from exc
@@ -43,7 +59,7 @@ def _build_of(release: dict[str, Any], timeout: int) -> int | None:
         if asset.get("name") == "latest.json":
             try:
                 req = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": "Trickster-3-Updater"})
-                with urllib.request.urlopen(req, timeout=timeout) as response:
+                with urllib.request.urlopen(req, timeout=timeout, context=_SSL) as response:
                     return int(json.loads(response.read().decode("utf-8"))["build"])
             except Exception:
                 break
@@ -77,7 +93,7 @@ def download(update: dict[str, Any], folder: Path | None = None) -> Path:
     digest = hashlib.sha256()
     request = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": "Trickster-3-Updater"})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response, partial.open("wb") as output:
+        with urllib.request.urlopen(request, timeout=60, context=_SSL) as response, partial.open("wb") as output:
             while chunk := response.read(1024 * 1024):
                 output.write(chunk)
                 digest.update(chunk)
