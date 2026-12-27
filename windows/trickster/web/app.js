@@ -683,6 +683,16 @@ function clientPicker() {
 
 // ---- profile list ----
 const ago = ms => { if (!ms) return ''; const d = Math.floor((Date.now() - ms) / 864e5); return d < 1 ? 'used today' : d === 1 ? 'used yesterday' : `used ${d} days ago`; };
+// Explicit "last opened" date/time for the profile list.
+const lastOpened = ms => {
+  if (!ms) return 'Never opened';
+  const d = new Date(ms), now = new Date();
+  const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return 'Last opened: today, ' + t;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'Last opened: yesterday, ' + t;
+  return 'Last opened: ' + d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + t;
+};
 function colour(id) { let n = 0; for (const c of id) n = (n * 31 + c.charCodeAt(0)) >>> 0; n = Math.imul(n ^ n >>> 15, 2654435761) >>> 0; return `hsl(${n % 360} 26% 62%)`; }
 const isOpen = p => data.open.includes(p.id), busy = p => opening.has(p.id);
 const sorters = { number: p => p.number, name: p => p.name.toLowerCase(), device: p => p.device.toLowerCase(), locale: p => p.locale.toLowerCase(), proxy: p => p.proxy ? p.proxy.host : '' };
@@ -699,7 +709,7 @@ const title = p => h('div', { class: 'name' }, h('span', {}, p.pinned && '★ ',
 const about = p => [h('div', { class: 'sub' }, h('span', { class: 'tag' }, p.group), p.private && h('span', {}, 'private'), p.temporary && h('span', {}, 'temporary')),
   h('button', { class: 'add tiny', onclick: () => ask('Client', 'Client name', p.client, v => call('client', { id: p.id, client: v }), 'Leave it empty to remove the client.') }, p.client ? 'Client: ' + p.client : '+ Add client'),
   p.notes && h('div', { class: 'tiny note-line' }, p.notes.split('\n')[0].slice(0, 90)),
-  (isOpen(p) || p.last > 0) && h('div', { class: 'tiny' }, isOpen(p) && h('span', { class: 'tag live' }, 'Open now'), ago(p.last))];
+  h('div', { class: 'tiny' }, isOpen(p) && h('span', { class: 'tag live' }, 'Open now'), lastOpened(p.last))];
 const badge = p => h('button', { class: 'badge' + (p.warning ? ' warn' : p.proxy_off ? ' none' : p.proxy ? '' : ' none'), title: p.warning || (p.proxy ? `${p.proxy.type} · ${p.proxy.host}:${p.proxy.port}` + (p.proxy_off ? ' (turned off)' : '') : 'Add a proxy'), onclick: () => connection(p) }, p.warning ? 'Needs login' : p.proxy_off ? 'Proxy off' : p.proxy ? 'Configured' : 'No proxy');
 const main = p => isOpen(p) && !busy(p) ? h('button', { class: 'btn danger small wide-op', onclick: () => shut([p.id]) }, 'Close') : h('button', { class: 'btn primary small', disabled: busy(p), onclick: () => launch([p.id]) }, busy(p) ? 'Opening…' : 'Launch');
 const ops = p => h('div', { class: 'ops' }, main(p), h('button', { class: 'btn small', title: 'Check the connection', onclick: () => check(p) }, 'Check'), h('button', { class: 'btn small', 'aria-label': 'More for ' + p.name, title: 'More', onclick: e => more(p, e.currentTarget) }, '⚙'));
