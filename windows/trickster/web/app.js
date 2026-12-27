@@ -439,13 +439,19 @@ function tasksHub() {
       workflow = h('div', { class: 'tiny' }, h('span', { class: 'task-url' }, t.url));
     }
 
+    const opener = t.url && (t.type === 'open_url' || t.type === 'site_test');
     const btns = [];
-    const startBtn = label => h('button', { type: 'button', class: 'btn small primary', onclick: () => act(() => call('task_start', { id: t.id })) }, label);
-    if (t.status === 'pending' || t.status === 'ready') btns.push(startBtn('\u25b6 Start'));
-    if (t.status === 'completed' || t.status === 'cancelled') btns.push(startBtn('Start again'));
+    const startThen = label => h('button', { type: 'button', class: 'btn small primary', onclick: () => {
+      call('task_start', { id: t.id }).then(() => { if (opener) openTask(t); else draw(); }).catch(e => { say.textContent = e.message; draw(); });
+    } }, label);
+    if (t.status === 'pending' || t.status === 'ready') btns.push(startThen(opener ? '\u25b6 Start & open' : '\u25b6 Start'));
+    if (t.status === 'completed' || t.status === 'cancelled') btns.push(startThen(opener ? 'Start & open again' : 'Start again'));
+    if (t.status === 'running' && opener) btns.push(h('button', { type: 'button', class: 'btn small primary', onclick: () => openTask(t) }, '\u25b6 Open profiles now'));
     if (t.status === 'running') btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_pause', { id: t.id })) }, 'Pause'));
-    if (t.status === 'paused') btns.push(h('button', { type: 'button', class: 'btn small primary', onclick: () => act(() => call('task_resume', { id: t.id })) }, 'Resume'));
-    if (t.url && (t.type === 'open_url' || t.type === 'site_test')) btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => openTask(t) }, 'Open URL'));
+    if (t.status === 'paused') btns.push(h('button', { type: 'button', class: 'btn small primary', onclick: () => {
+      call('task_resume', { id: t.id }).then(() => { if (opener) openTask(t); else draw(); }).catch(e => { say.textContent = e.message; draw(); });
+    } }, opener ? 'Resume & open' : 'Resume'));
+    if (opener && t.status !== 'running') btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => openTask(t) }, 'Open profiles'));
     if (t.url) btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_check', { id: t.id })) }, 'Check'));
     btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => taskForm(t, draw) }, 'Edit'));
     btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_duplicate', { id: t.id })) }, 'Duplicate'));
@@ -467,7 +473,13 @@ function tasksHub() {
       h('div', { class: 'acts', style: 'flex-wrap:wrap;gap:4px;margin-top:8px' }, ...btns));
   }
   function openTask(t) {
-    confirmBox('Open this task?', `Open ${t.profile_names.length} profile(s) at:\n${t.url}\n\nThis opens the profiles now — nothing is automated.`, 'Open now', () => act(() => call('task_open', { id: t.id })));
+    confirmBox('Open this task?', `Open ${t.profile_names.length} profile(s) at:\n${t.url}\n\nThis opens the profiles now — nothing is automated.`, 'Open now', async () => {
+      let msg = '';
+      try { msg = await call('task_open', { id: t.id }); }
+      catch (e) { msg = e.message; }
+      draw();
+      if (msg) modal({ title: 'Open profiles', text: String(msg), acts: [{ label: 'OK', main: true, run: () => {} }] });
+    });
   }
   draw();
 }
