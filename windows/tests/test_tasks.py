@@ -70,3 +70,74 @@ class TaskStoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TaskRunStateTests(unittest.TestCase):
+    """Run/pause/resume transitions, the per-assignment checklist, cancellation
+    and persistence of progress."""
+
+    def setUp(self):
+        root = Path(tempfile.mkdtemp())
+        T.PROFILE_ROOT = root / "Profiles"
+        T.PROFILE_ROOT.mkdir(parents=True)
+        T.TASKS_FILE = root / "tasks.json"
+        T.BACKUP_FILE = root / "tasks.json.bak"
+
+    def _task(self, **kw):
+        base = {"name": "Job", "profiles": ["p1", "p2", "p3"]}
+        base.update(kw)
+        return T.validate_task(base)
+
+    def test_validate_keeps_done_and_paused(self):
+        t = T.validate_task({"name": "x", "status": "paused", "done": ["p1"], "profiles": ["p1"]})
+        self.assertEqual(t["status"], "paused")
+        self.assertEqual(t["done"], ["p1"])
+
+    def test_start_sets_running(self):
+        t = self._task()
+        self.assertEqual(t["status"], "pending")
+        T.start(t)
+        self.assertEqual(t["status"], "running")
+
+    def test_restart_clears_progress(self):
+        t = self._task(status="completed", done=["p1", "p2", "p3"])
+        T.start(t)
+        self.assertEqual(t["status"], "running")
+        self.assertEqual(t["done"], [])  # fresh start
+
+    def test_assignment_tracking_and_progress(self):
+        t = self._task()
+        self.assertEqual(T.progress(t), (0, 3))
+        T.set_assignment(t, "p2", True)
+        self.assertEqual(t["done"], ["p2"])
+        self.assertEqual(T.progress(t), (1, 3))
+        T.set_assignment(t, "p1", True)
+        self.assertEqual(t["done"], ["p1", "p2"])  # kept in assignment order
+        self.assertEqual(T.progress(t), (2, 3))
+        T.set_assignment(t, "p2", False)  # untick
+        self.assertEqual(t["done"], ["p1"])
+        self.assertEqual(T.progress(t), (1, 3))
+
+    def test_assignment_ignores_unknown_profile(self):
+        t = self._task()
+        T.set_assignment(t, "ghost", True)
+        self.assertEqual(t["done"], [])  # not in profiles → not counted
+
+    def test_cancellation(self):
+        t = self._task(schedule={"mode": "daily", "time": "09:00"})
+        t["status"] = "cancelled"
+        self.assertFalse(T.is_due(t))  # cancelled tasks never fire reminders
+
+    def test_persistence_of_progress_and_status(self):
+        t = self._task()
+        T.start(t)
+        T.set_assignment(t, "p1", True)
+        T.set_assignment(t, "p3", True)
+        T.save_tasks([t])
+        # simulate restart: load from disk
+        loaded = T.load_tasks()
+        self.assertEqual(len(loaded), 1)
+        got = loaded[0]
+        self.assertEqual(got["status"], "running")
+        self.assertEqual(got["done"], ["p1", "p3"])
+        self.assertEqual(T.progress(got), (2, 3))

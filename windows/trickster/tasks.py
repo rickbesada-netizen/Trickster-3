@@ -23,7 +23,7 @@ from .profiles import PROFILE_ROOT
 TASKS_FILE = PROFILE_ROOT.parent / "tasks.json"
 BACKUP_FILE = PROFILE_ROOT.parent / "tasks.json.bak"
 
-STATUSES = ("pending", "ready", "running", "completed", "failed", "cancelled")
+STATUSES = ("pending", "ready", "running", "paused", "completed", "failed", "cancelled")
 TYPES = ("open_url", "availability_check", "site_test", "reminder")
 PRIORITIES = ("low", "normal", "high")
 SCHEDULE_MODES = ("none", "once", "daily", "weekly", "monthly")
@@ -75,6 +75,7 @@ def validate_task(raw: Any) -> dict[str, Any] | None:
         "group": str(raw.get("group") or "").strip()[:80],
         "notes": str(raw.get("notes") or "").strip()[:2000],
         "profiles": [str(p) for p in raw.get("profiles", []) if str(p).strip()][:5000],
+        "done": [str(p) for p in raw.get("done", []) if str(p).strip()][:5000],
         "schedule": _clean_schedule(raw.get("schedule")),
         "created_at": int(raw.get("created_at") or _now_ms()),
         "last_activity": int(raw.get("last_activity") or 0),
@@ -211,3 +212,32 @@ def is_due(task: dict[str, Any], now: datetime | None = None) -> bool:
         return False
     nd = next_due(task, now - timedelta(minutes=1))
     return bool(nd and nd <= now)
+
+
+# ---- run state + per-assignment checklist (pure helpers, unit-tested) ----
+def start(task: dict[str, Any]) -> dict[str, Any]:
+    """Begin running. Re-starting a finished task clears its progress."""
+    if task.get("status") in ("completed", "cancelled"):
+        task["done"] = []
+    task["status"] = "running"
+    return task
+
+
+def set_assignment(task: dict[str, Any], profile_id: str, done: bool) -> dict[str, Any]:
+    """Tick/untick one assigned profile. Only still-assigned profiles are kept,
+    in assignment order, so progress stays consistent after edits."""
+    doneset = set(task.get("done", []))
+    pid = str(profile_id)
+    if done:
+        doneset.add(pid)
+    else:
+        doneset.discard(pid)
+    task["done"] = [p for p in task.get("profiles", []) if p in doneset]
+    return task
+
+
+def progress(task: dict[str, Any]) -> tuple[int, int]:
+    """(# completed assignments, # total assignments)."""
+    profs = task.get("profiles", [])
+    done = set(task.get("done", []))
+    return sum(1 for p in profs if p in done), len(profs)

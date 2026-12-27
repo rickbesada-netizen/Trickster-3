@@ -89,3 +89,18 @@ code.chip{background:var(--panel);border:1px solid var(--border);border-radius:5
 .pill.completed{border-color:var(--ok,#3fb950);color:var(--ok,#3fb950)}
 .pill.failed{border-color:var(--bad,#f85149);color:var(--bad,#f85149)}
 .pill.cancelled{opacity:.6}
+
+/* Profile Task Manager cards (run / checklist / progress) */
+.task-card{border:1px solid var(--border);border-radius:8px;background:var(--raised);padding:11px 13px;margin-bottom:10px}
+.task-card.due{border-color:var(--accent)}
+.task-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+.task-card-head b{font-size:14px}
+.pill.paused{border-color:var(--warn,#e0a800);color:var(--warn,#e0a800)}
+.task-desc{margin:4px 0 8px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.task-workflow{margin:6px 0}
+.task-url{font-family:var(--mono);overflow-wrap:anywhere;color:var(--text)}
+.task-progress{font-size:12px;font-weight:600;margin:6px 0 4px;color:var(--accent)}
+.task-assigns{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}
+.task-assign{display:flex;align-items:center;gap:8px;font-size:13px;padding:2px 0;cursor:pointer}
+.task-assign input{width:auto;height:auto;margin:0}
+.task-assign.dim{opacity:.55}

@@ -933,9 +933,16 @@ class Api:
 
     def _task_view(self, t: dict, names: dict) -> dict:
         nd = taskstore.next_due(t)
+        profs = t.get("profiles", [])
+        done = set(t.get("done", []))
+        assignments = [{"id": pid, "label": names.get(pid, pid),
+                        "done": pid in done, "missing": pid not in names} for pid in profs]
+        done_n = sum(1 for pid in profs if pid in done)
         return {**t,
-                "profile_names": [names.get(pid, pid) for pid in t.get("profiles", [])],
-                "missing": [pid for pid in t.get("profiles", []) if pid not in names],
+                "profile_names": [names.get(pid, pid) for pid in profs],
+                "missing": [pid for pid in profs if pid not in names],
+                "assignments": assignments,
+                "progress": {"done": done_n, "total": len(profs)},
                 "next_due": nd.strftime("%Y-%m-%d %H:%M") if nd else "",
                 "due_now": taskstore.is_due(t)}
 
@@ -970,6 +977,7 @@ class Api:
             clean["id"] = task_id
             clean["created_at"] = existing.get("created_at", clean["created_at"])
             clean["history"] = existing.get("history", [])
+            clean["done"] = existing.get("done", clean.get("done", []))
             self._log(clean, "edited")
             tasks = [clean if t["id"] == task_id else t for t in tasks]
         else:
@@ -982,7 +990,8 @@ class Api:
         tasks = taskstore.load_tasks()
         orig = self._task_by_id(tasks, id)
         copy = taskstore.validate_task({**orig, "id": "", "name": (orig["name"] + " (copy)"),
-                                        "status": "pending", "history": [], "last_activity": 0, "last_result": ""})
+                                        "status": "pending", "history": [], "last_activity": 0,
+                                        "last_result": "", "done": []})
         self._log(copy, "duplicated")
         tasks.append(copy)
         taskstore.save_tasks(tasks)
@@ -995,6 +1004,35 @@ class Api:
         t["status"] = status
         self._log(t, f"marked {status}")
         taskstore.save_tasks(tasks)
+
+    def _do_task_start(self, id: str) -> dict:
+        """Pending/ready/paused → running. Re-starting a completed or
+        cancelled task clears its per-profile progress."""
+        tasks = taskstore.load_tasks()
+        t = self._task_by_id(tasks, id)
+        taskstore.start(t)
+        self._log(t, "started")
+        taskstore.save_tasks(tasks)
+        return {"ok": True}
+
+    def _do_task_pause(self, id: str) -> dict:
+        self._do_task_status(id, "paused")
+        return {"ok": True}
+
+    def _do_task_resume(self, id: str) -> dict:
+        self._do_task_status(id, "running")
+        return {"ok": True}
+
+    def _do_task_assignment(self, id: str, profile_id: str, done: bool) -> dict:
+        """Tick/untick one assigned profile (the per-assignment checklist).
+        Progress is derived from this list and persists."""
+        tasks = taskstore.load_tasks()
+        t = self._task_by_id(tasks, id)
+        taskstore.set_assignment(t, profile_id, done)
+        d, total = taskstore.progress(t)
+        self._log(t, f"progress {d}/{total}")
+        taskstore.save_tasks(tasks)
+        return {"ok": True, "done": d, "total": total}
 
     def _do_task_delete(self, id: str) -> None:
         tasks = [t for t in taskstore.load_tasks() if t["id"] != id]

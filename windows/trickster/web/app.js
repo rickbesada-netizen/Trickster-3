@@ -316,7 +316,7 @@ function importAutosignin(onDone) {
 // ---- Profile Task Manager: to-do items for profiles. Scheduling is reminders; opening a URL is manual + confirmed. ----
 const TASK_TYPES = { open_url: 'Open website', availability_check: 'Availability check', site_test: 'Test my own site', reminder: 'Reminder only' };
 const TASK_PRIOS = { high: 'High', normal: 'Normal', low: 'Low' };
-const TASK_STATES = { pending: 'Pending', ready: 'Ready', running: 'Running', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled' };
+const TASK_STATES = { pending: 'Pending', ready: 'Ready', running: 'Running', paused: 'Paused', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled' };
 const SCHED_MODES = { none: 'No schedule', once: 'Once (on a date)', daily: 'Every day', weekly: 'Every week', monthly: 'Every month' };
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -415,25 +415,56 @@ function tasksHub() {
   }
   function taskRow(t) {
     const meta = [TASK_TYPES[t.type] || t.type, TASK_PRIOS[t.priority] + ' priority',
-      t.profile_names.length ? t.profile_names.length + ' profile' + (t.profile_names.length === 1 ? '' : 's') : 'no profiles',
-      t.url, t.schedule && t.schedule.mode !== 'none' ? (SCHED_MODES[t.schedule.mode] + (t.next_due ? ' · next ' + t.next_due : '')) : '',
+      t.schedule && t.schedule.mode !== 'none' ? (SCHED_MODES[t.schedule.mode] + (t.next_due ? ' · next ' + t.next_due : '')) : '',
       t.last_result].filter(Boolean).join(' · ');
     const when = t.last_activity ? new Date(t.last_activity).toLocaleString() : '';
+    const prog = t.progress || { done: 0, total: (t.profile_names || []).length };
+    const assigns = t.assignments || [];
+
+    // per-assignment checklist
+    const checkEls = assigns.length ? assigns.map(a => {
+      const cb = h('input', { type: 'checkbox', ...(a.done ? { checked: '' } : {}), ...(a.missing ? { disabled: '' } : {}) });
+      cb.addEventListener('change', () => act(() => call('task_assignment', { id: t.id, profile_id: a.id, done: cb.checked })));
+      return h('label', { class: 'task-assign' + (a.missing ? ' dim' : '') }, cb,
+        h('span', {}, a.label + (a.missing ? ' (not on this computer)' : '')));
+    }) : [h('div', { class: 'tiny' }, 'No profiles assigned. Edit the task to add some.')];
+
+    // reminder = manual workflow note
+    let workflow = '';
+    if (t.type === 'reminder') {
+      workflow = h('div', { class: 'tiny task-workflow' }, 'Manual steps: open ',
+        t.url ? h('span', { class: 'task-url' }, t.url) : 'your site',
+        ' yourself, sign in, do the task, then tick each profile below. Trickster won\u2019t sign in or verify for you.');
+    } else if (t.url) {
+      workflow = h('div', { class: 'tiny' }, h('span', { class: 'task-url' }, t.url));
+    }
+
     const btns = [];
-    if (t.url && (t.type === 'open_url' || t.type === 'site_test')) btns.push(h('button', { type: 'button', class: 'btn small primary', onclick: () => openTask(t) }, 'Open URL'));
+    const startBtn = label => h('button', { type: 'button', class: 'btn small primary', onclick: () => act(() => call('task_start', { id: t.id })) }, label);
+    if (t.status === 'pending' || t.status === 'ready') btns.push(startBtn('\u25b6 Start'));
+    if (t.status === 'completed' || t.status === 'cancelled') btns.push(startBtn('Start again'));
+    if (t.status === 'running') btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_pause', { id: t.id })) }, 'Pause'));
+    if (t.status === 'paused') btns.push(h('button', { type: 'button', class: 'btn small primary', onclick: () => act(() => call('task_resume', { id: t.id })) }, 'Resume'));
+    if (t.url && (t.type === 'open_url' || t.type === 'site_test')) btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => openTask(t) }, 'Open URL'));
     if (t.url) btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_check', { id: t.id })) }, 'Check'));
     btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => taskForm(t, draw) }, 'Edit'));
     btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_duplicate', { id: t.id })) }, 'Duplicate'));
     if (t.status !== 'completed') btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_status', { id: t.id, status: 'completed' })) }, 'Complete'));
     if (t.status !== 'cancelled' && t.status !== 'completed') btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_status', { id: t.id, status: 'cancelled' })) }, 'Cancel'));
-    btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Delete task?', `Delete “${t.name}”? This can't be undone.`, 'Delete', () => act(() => call('task_delete', { id: t.id })), true) }, 'Delete'));
-    return h('div', { class: 'fleet-row' + (t.due_now ? ' warn' : '') },
-      h('div', { style: 'flex:1;min-width:0' },
-        h('b', {}, (t.due_now ? '⏰ ' : '') + t.name + '  '), h('span', { class: 'pill ' + t.status }, TASK_STATES[t.status] || t.status),
-        h('div', { class: 'tiny' }, meta),
-        t.missing && t.missing.length ? h('div', { class: 'tiny', style: 'color:var(--warn)' }, t.missing.length + ' assigned profile(s) not on this computer') : '',
-        when ? h('div', { class: 'tiny' }, 'Last activity: ' + when) : ''),
-      h('div', { class: 'acts', style: 'flex-wrap:wrap;gap:4px;justify-content:flex-end' }, ...btns));
+    btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Delete task?', `Delete \u201c${t.name}\u201d? This can't be undone.`, 'Delete', () => act(() => call('task_delete', { id: t.id })), true) }, 'Delete'));
+
+    return h('div', { class: 'task-card' + (t.due_now ? ' due' : '') },
+      h('div', { class: 'task-card-head' },
+        h('b', {}, (t.due_now ? '\u23f0 ' : '') + t.name),
+        h('span', { class: 'pill ' + t.status }, TASK_STATES[t.status] || t.status)),
+      h('div', { class: 'tiny' }, meta),
+      t.description ? h('div', { class: 'task-desc' }, t.description) : '',
+      workflow,
+      assigns.length ? h('div', { class: 'task-progress' }, `${prog.done} of ${prog.total} assignments done`) : '',
+      h('div', { class: 'task-assigns' }, ...checkEls),
+      t.missing && t.missing.length ? h('div', { class: 'tiny', style: 'color:var(--warn)' }, t.missing.length + ' assigned profile(s) not on this computer') : '',
+      when ? h('div', { class: 'tiny' }, 'Last activity: ' + when) : '',
+      h('div', { class: 'acts', style: 'flex-wrap:wrap;gap:4px;margin-top:8px' }, ...btns));
   }
   function openTask(t) {
     confirmBox('Open this task?', `Open ${t.profile_names.length} profile(s) at:\n${t.url}\n\nThis opens the profiles now — nothing is automated.`, 'Open now', () => act(() => call('task_open', { id: t.id })));
