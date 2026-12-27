@@ -902,6 +902,35 @@ class Api:
     def _task_profile_names(self) -> dict:
         return {p["id"]: str(p.get("name") or p["id"]) for p in store.list_profiles()}
 
+    def _resolve_task_profiles(self, entries: list) -> list:
+        """Turn a task's 'profiles' list (numbers like '5', ranges like '1-10',
+        names, or profile IDs) into profile IDs, so JSON can refer to profiles
+        the easy way instead of by internal ID."""
+        ordered = numbered(store.list_profiles())
+        by_number = {str(n): p["id"] for n, p in ordered}
+        by_name = {str(p.get("name") or "").lower(): p["id"] for n, p in ordered if p.get("name")}
+        ids = {p["id"] for n, p in ordered}
+        out: list[str] = []
+        for raw in (entries or []):
+            tok = str(raw).strip()
+            if not tok:
+                continue
+            m = re.match(r"^(\d+)\s*-\s*(\d+)$", tok)
+            if m:
+                a, b = int(m.group(1)), int(m.group(2))
+                out += [by_number[str(n)] for n in range(min(a, b), max(a, b) + 1) if str(n) in by_number]
+            elif tok.isdigit() and tok in by_number:
+                out.append(by_number[tok])
+            elif tok in ids:
+                out.append(tok)
+            elif tok.lower() in by_name:
+                out.append(by_name[tok.lower()])
+        seen, deduped = set(), []
+        for pid in out:
+            if pid not in seen:
+                seen.add(pid); deduped.append(pid)
+        return deduped
+
     def _task_view(self, t: dict, names: dict) -> dict:
         nd = taskstore.next_due(t)
         return {**t,
@@ -1048,6 +1077,8 @@ class Api:
         cleaned = [c for c in (taskstore.validate_task(x) for x in incoming) if c]
         if not cleaned:
             raise Problem("No readable tasks found in that file.")
+        for c in cleaned:
+            c["profiles"] = self._resolve_task_profiles(c.get("profiles"))
         existing = [] if replace else taskstore.load_tasks()
         existing_ids = {t["id"] for t in existing}
         added = 0
