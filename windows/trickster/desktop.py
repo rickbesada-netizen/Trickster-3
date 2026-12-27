@@ -902,14 +902,10 @@ class Api:
     def _task_profile_names(self) -> dict:
         return {p["id"]: str(p.get("name") or p["id"]) for p in store.list_profiles()}
 
-    def _resolve_task_profiles(self, entries: list) -> list:
-        """Turn a task's 'profiles' list (numbers like '5', ranges like '1-10',
-        names, or profile IDs) into profile IDs, so JSON can refer to profiles
-        the easy way instead of by internal ID."""
-        ordered = numbered(store.list_profiles())
-        by_number = {str(n): p["id"] for n, p in ordered}
-        by_name = {str(p.get("name") or "").lower(): p["id"] for n, p in ordered if p.get("name")}
-        ids = {p["id"] for n, p in ordered}
+    def _heal_profiles(self, entries: list, by_number: dict, by_name: dict, ids: set) -> list:
+        """Resolve a profiles list (profile IDs, numbers '5', ranges '1-10' or
+        names) into real profile IDs using prebuilt maps. Lets older tasks that
+        stored bare numbers find their profiles again."""
         out: list[str] = []
         for raw in (entries or []):
             tok = str(raw).strip()
@@ -919,17 +915,32 @@ class Api:
             if m:
                 a, b = int(m.group(1)), int(m.group(2))
                 out += [by_number[str(n)] for n in range(min(a, b), max(a, b) + 1) if str(n) in by_number]
-            elif tok.isdigit() and tok in by_number:
-                out.append(by_number[tok])
             elif tok in ids:
                 out.append(tok)
+            elif tok.isdigit():
+                if tok in by_number:
+                    out.append(by_number[tok])
+                # a number with no matching profile is dropped
             elif tok.lower() in by_name:
                 out.append(by_name[tok.lower()])
+            else:
+                out.append(tok)  # keep unknown ID so a deleted profile still shows as missing
         seen, deduped = set(), []
         for pid in out:
             if pid not in seen:
                 seen.add(pid); deduped.append(pid)
         return deduped
+
+    def _profile_maps(self):
+        ordered = numbered(store.list_profiles())
+        by_number = {str(n): p["id"] for n, p in ordered}
+        by_name = {str(p.get("name") or "").lower(): p["id"] for n, p in ordered if p.get("name")}
+        ids = {p["id"] for n, p in ordered}
+        return by_number, by_name, ids
+
+    def _resolve_task_profiles(self, entries: list) -> list:
+        by_number, by_name, ids = self._profile_maps()
+        return self._heal_profiles(entries, by_number, by_name, ids)
 
     def _task_view(self, t: dict, names: dict) -> dict:
         nd = taskstore.next_due(t)
@@ -946,9 +957,43 @@ class Api:
                 "next_due": nd.strftime("%Y-%m-%d %H:%M") if nd else "",
                 "due_now": taskstore.is_due(t)}
 
+    def _profiles_need_heal(self, entries: list, by_number: dict) -> bool:
+        """True only when the list has number/range tokens AND they all resolve
+        on this computer — guards against wiping a task on a machine missing
+        those profiles."""
+        has_num = False
+        for raw in (entries or []):
+            tok = str(raw).strip()
+            if not tok:
+                continue
+            m = re.match(r"^(\d+)\s*-\s*(\d+)$", tok)
+            if m:
+                has_num = True
+                a, b = int(m.group(1)), int(m.group(2))
+                if any(str(n) not in by_number for n in range(min(a, b), max(a, b) + 1)):
+                    return False
+            elif tok.isdigit():
+                has_num = True
+                if tok not in by_number:
+                    return False
+        return has_num
+
     def _do_tasks(self) -> dict:
         names = self._task_profile_names()
-        rows = [self._task_view(t, names) for t in taskstore.load_tasks()]
+        by_number, by_name, ids = self._profile_maps()
+        tasks = taskstore.load_tasks()
+        changed = False
+        for t in tasks:
+            if not self._profiles_need_heal(t.get("profiles", []), by_number):
+                continue
+            healed = self._heal_profiles(t.get("profiles", []), by_number, by_name, ids)
+            if healed != t.get("profiles", []):
+                t["profiles"] = healed
+                t["done"] = [d for d in t.get("done", []) if d in healed]
+                changed = True
+        if changed:
+            taskstore.save_tasks(tasks)
+        rows = [self._task_view(t, names) for t in tasks]
         rows.sort(key=lambda t: (0 if t["due_now"] else 1, {"high": 0, "normal": 1, "low": 2}.get(t["priority"], 1), -t["created_at"]))
         return {"tasks": rows, "groups": sorted({t["group"] for t in rows if t.get("group")})}
 

@@ -426,7 +426,7 @@ function tasksHub() {
       const cb = h('input', { type: 'checkbox', ...(a.done ? { checked: '' } : {}), ...(a.missing ? { disabled: '' } : {}) });
       cb.addEventListener('change', () => act(() => call('task_assignment', { id: t.id, profile_id: a.id, done: cb.checked })));
       return h('label', { class: 'task-assign' + (a.missing ? ' dim' : '') }, cb,
-        h('span', {}, a.label + (a.missing ? ' (not on this computer)' : '')));
+        h('span', {}, a.label + (a.missing ? ' (profile not found)' : '')));
     }) : [h('div', { class: 'tiny' }, 'No profiles assigned. Edit the task to add some.')];
 
     // reminder = manual workflow note
@@ -462,7 +462,7 @@ function tasksHub() {
       workflow,
       assigns.length ? h('div', { class: 'task-progress' }, `${prog.done} of ${prog.total} assignments done`) : '',
       h('div', { class: 'task-assigns' }, ...checkEls),
-      t.missing && t.missing.length ? h('div', { class: 'tiny', style: 'color:var(--warn)' }, t.missing.length + ' assigned profile(s) not on this computer') : '',
+      t.missing && t.missing.length ? h('div', { class: 'tiny', style: 'color:var(--warn)' }, t.missing.length + ' assigned profile(s) not found in your profile list') : '',
       when ? h('div', { class: 'tiny' }, 'Last activity: ' + when) : '',
       h('div', { class: 'acts', style: 'flex-wrap:wrap;gap:4px;margin-top:8px' }, ...btns));
   }
