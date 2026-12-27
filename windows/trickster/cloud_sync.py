@@ -511,6 +511,15 @@ class CloudSync:
             if int(row["revision"]) > int(base.get("revision", 0)):
                 imported = self._portable_profile(remote)
                 imported["cloud_sync"] = {"revision": int(row["revision"]), "content_hash": remote_hash}
+                # "last opened" is a local-only field (not synced); keep the
+                # newest so a pull doesn't blank out a recent open on this PC.
+                try:
+                    newest = max(float(current.get("last_opened") or 0),
+                                 float(imported.get("last_opened") or 0))
+                    if newest:
+                        imported["last_opened"] = newest
+                except Exception:  # noqa: BLE001
+                    pass
                 save_profile(imported)
                 updated += 1
         return {"added": added, "updated": updated, "conflicts": conflicts, "total": len(rows)}
