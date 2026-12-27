@@ -112,7 +112,7 @@ function side() {
   $('side').replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'glyph' }), 'Trickster 3'),
     h('div', { class: 'label', style: 'margin-top:0' }, 'Browser profile'),
-    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet Schedule', false, fleetSchedule), item('Website Scheduler', false, websiteScheduler), item('Android Emulator', false, androidHub), item('My Computers', false, computersHub), item('Managed accounts', false, managedHub), item('Team', false, teamHub),
+    item('Profile List', view.kind === 'all', go({ kind: 'all' })), item('Proxy manager', false, () => proxyManager([])), item('Clients', view.kind === 'client', clientPicker, clients.size), item('Health & Backups', false, health), item('Fleet Schedule', false, fleetSchedule), item('Website Scheduler', false, websiteScheduler), item('Android Emulator', false, androidHub), item('My Computers', false, computersHub), item('Managed accounts', false, managedHub), item('Profile Task Manager', false, tasksHub), item('Team', false, teamHub),
     h('div', { class: 'label' }, 'Groups'),
     item('All Profiles', view.kind === 'all', go({ kind: 'all' }), all.length), item('Needs attention', view.kind === 'attention', go({ kind: 'attention' }), all.filter(p => p.attention).length),
     ...Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(g => item(g, view.kind === 'group' && view.value === g, go({ kind: 'group', value: g }), groups[g])),
@@ -232,7 +232,149 @@ function managedHub() {
   }
   draw();
 }
-// ---- My Computers: see and control your other computers (shared with Trickster 2 and the phone app) ----
+// ---- Profile Task Manager: to-do items for profiles. Scheduling is reminders; opening a URL is manual + confirmed. ----
+const TASK_TYPES = { open_url: 'Open website', availability_check: 'Availability check', site_test: 'Test my own site', reminder: 'Reminder only' };
+const TASK_PRIOS = { high: 'High', normal: 'Normal', low: 'Low' };
+const TASK_STATES = { pending: 'Pending', ready: 'Ready', running: 'Running', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled' };
+const SCHED_MODES = { none: 'No schedule', once: 'Once (on a date)', daily: 'Every day', weekly: 'Every week', monthly: 'Every month' };
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function resolveProfiles(textValue) {
+  // turn "1, 5, 20-25, SomeName" into profile ids, using the loaded profile list
+  const ids = new Set();
+  String(textValue || '').split(',').map(x => x.trim()).filter(Boolean).forEach(tok => {
+    const range = tok.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (range) { const a = +range[1], b = +range[2]; data.profiles.forEach(p => { if (p.number >= Math.min(a, b) && p.number <= Math.max(a, b)) ids.add(p.id); }); return; }
+    if (/^\d+$/.test(tok)) { const p = data.profiles.find(p => p.number === +tok); if (p) ids.add(p.id); return; }
+    const byName = data.profiles.find(p => (p.name || '').toLowerCase() === tok.toLowerCase());
+    if (byName) ids.add(byName.id);
+  });
+  return [...ids];
+}
+function profilesToText(ids) {
+  return (ids || []).map(id => { const p = data.profiles.find(p => p.id === id); return p ? p.number : null; }).filter(x => x != null).sort((a, b) => a - b).join(', ');
+}
+
+function taskForm(task, onSave) {
+  task = task || {};
+  const sch = task.schedule || {};
+  const typeSel = h('select', { class: 'input', name: 'type' }, Object.entries(TASK_TYPES).map(([v, t]) => h('option', { value: v, selected: v === (task.type || 'open_url') ? '' : null }, t)));
+  const prioSel = h('select', { class: 'input', name: 'priority' }, Object.entries(TASK_PRIOS).map(([v, t]) => h('option', { value: v, selected: v === (task.priority || 'normal') ? '' : null }, t)));
+  const modeSel = h('select', { class: 'input', name: 'mode' }, Object.entries(SCHED_MODES).map(([v, t]) => h('option', { value: v, selected: v === (sch.mode || 'none') ? '' : null }, t)));
+  const wdSel = h('select', { class: 'input', name: 'weekday' }, WEEKDAYS.map((t, i) => h('option', { value: i, selected: i === (sch.weekday || 0) ? '' : null }, t)));
+  const assignText = task.profiles ? profilesToText(task.profiles) : profilesToText([...picked]);
+  const schedWrap = h('div');
+  const timeF = field('Time of day', 'time', sch.time || '09:00', { type: 'time' });
+  const dateF = field('Date', 'date', sch.date || '', { type: 'date' });
+  const dayF = field('Day of month (1-31)', 'day', sch.day || 1, { type: 'number', min: '1', max: '31' });
+  const wdF = h('label', { class: 'field' }, h('span', {}, 'Day of week'), wdSel);
+  function drawSched() {
+    const m = modeSel.value;
+    const parts = [];
+    if (m === 'once') parts.push(dateF, timeF);
+    if (m === 'daily') parts.push(timeF);
+    if (m === 'weekly') parts.push(wdF, timeF);
+    if (m === 'monthly') parts.push(dayF, timeF);
+    schedWrap.replaceChildren(...parts);
+  }
+  modeSel.addEventListener('change', drawSched);
+  const m = modal({ title: task.id ? 'Edit task' : 'New task', big: true,
+    text: 'A to-do item for your profiles. A schedule reminds you when it is due; opening the website is a manual button you press.',
+    body: h('div', {},
+      field('Task name', 'name', task.name || ''),
+      field('Description', 'description', task.description || ''),
+      field('Website URL (optional)', 'url', task.url || '', { placeholder: 'https://…' }),
+      h('label', { class: 'field' }, h('span', {}, 'Task type'), typeSel),
+      h('label', { class: 'field' }, h('span', {}, 'Priority'), prioSel),
+      field('Assign to profiles (NO.s, ranges or names)', 'assign', assignText, { placeholder: 'e.g. 1, 5, 20-25' }),
+      h('p', { class: 'hint' }, 'Tip: tick profiles in the list first and they fill in here automatically.'),
+      field('Group (optional)', 'group', task.group || ''),
+      h('label', { class: 'field' }, h('span', {}, 'Schedule (reminder)'), modeSel),
+      schedWrap,
+      field('Notes (optional)', 'notes', task.notes || '')),
+    acts: [{ label: 'Cancel' }, { label: task.id ? 'Save task' : 'Create task', main: true, run: async mm => {
+      const fields = { id: task.id || '', name: mm.get('name'), description: mm.get('description'), url: mm.get('url'),
+        type: typeSel.value, priority: prioSel.value, group: mm.get('group'), notes: mm.get('notes'),
+        profiles: resolveProfiles(mm.get('assign')),
+        schedule: { mode: modeSel.value, time: mm.get('time'), date: mm.get('date'), weekday: +wdSel.value, day: +(mm.get('day') || 1) } };
+      if (!fields.name.trim()) { mm.say('Give the task a name.'); return false; }
+      await call('task_save', { fields });
+      await onSave();
+    } }] });
+  drawSched();
+}
+
+function tasksHub() {
+  let filter = 'all';
+  const body = h('div'), say = h('p', { class: 'note' }, 'Loading…');
+  const m = modal({ title: 'Profile Task Manager', big: true,
+    text: 'Plan and track jobs for your profiles. Schedules are reminders; nothing opens a website on its own.',
+    body: h('div', {}, say, body),
+    acts: [{ label: '+ New task', run: () => { taskForm(null, draw); return false; } },
+      { label: 'Import JSON', run: () => { importTasks(draw); return false; } },
+      { label: 'Export JSON', run: async () => { const r = await call('task_export'); showExport(r.json); return false; } },
+      { label: 'Close', main: true, run: () => {} }] });
+  const act = async work => { try { await work(); } catch (e) { say.textContent = e.message; } draw(); };
+  async function draw() {
+    if (!m.box.isConnected) return;
+    let s;
+    try { s = await call('tasks'); } catch (e) { say.textContent = e.message; return; }
+    const counts = { all: s.tasks.length };
+    Object.keys(TASK_STATES).forEach(k => counts[k] = s.tasks.filter(t => t.status === k).length);
+    const dueCount = s.tasks.filter(t => t.due_now).length;
+    const chips = h('div', { class: 'acts', style: 'justify-content:flex-start;flex-wrap:wrap;gap:6px;margin-bottom:10px' },
+      chip('all', `All (${counts.all})`), dueCount ? chip('due', `Due now (${dueCount})`) : '',
+      ...Object.entries(TASK_STATES).map(([k, t]) => counts[k] ? chip(k, `${t} (${counts[k]})`) : ''));
+    const rows = s.tasks.filter(t => filter === 'all' || (filter === 'due' ? t.due_now : t.status === filter));
+    say.textContent = s.tasks.length ? '' : 'No tasks yet. Create one to get started.';
+    body.replaceChildren(chips, ...rows.map(t => taskRow(t)));
+  }
+  function chip(key, label) {
+    return h('button', { type: 'button', class: 'btn small' + (filter === key ? ' primary' : ''), onclick: () => { filter = key; draw(); } }, label);
+  }
+  function taskRow(t) {
+    const meta = [TASK_TYPES[t.type] || t.type, TASK_PRIOS[t.priority] + ' priority',
+      t.profile_names.length ? t.profile_names.length + ' profile' + (t.profile_names.length === 1 ? '' : 's') : 'no profiles',
+      t.url, t.schedule && t.schedule.mode !== 'none' ? (SCHED_MODES[t.schedule.mode] + (t.next_due ? ' · next ' + t.next_due : '')) : '',
+      t.last_result].filter(Boolean).join(' · ');
+    const when = t.last_activity ? new Date(t.last_activity).toLocaleString() : '';
+    const btns = [];
+    if (t.url && (t.type === 'open_url' || t.type === 'site_test')) btns.push(h('button', { type: 'button', class: 'btn small primary', onclick: () => openTask(t) }, 'Open URL'));
+    if (t.url) btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_check', { id: t.id })) }, 'Check'));
+    btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => taskForm(t, draw) }, 'Edit'));
+    btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_duplicate', { id: t.id })) }, 'Duplicate'));
+    if (t.status !== 'completed') btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_status', { id: t.id, status: 'completed' })) }, 'Complete'));
+    if (t.status !== 'cancelled' && t.status !== 'completed') btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => act(() => call('task_status', { id: t.id, status: 'cancelled' })) }, 'Cancel'));
+    btns.push(h('button', { type: 'button', class: 'btn small', onclick: () => confirmBox('Delete task?', `Delete “${t.name}”? This can't be undone.`, 'Delete', () => act(() => call('task_delete', { id: t.id })), true) }, 'Delete'));
+    return h('div', { class: 'fleet-row' + (t.due_now ? ' warn' : '') },
+      h('div', { style: 'flex:1;min-width:0' },
+        h('b', {}, (t.due_now ? '⏰ ' : '') + t.name + '  '), h('span', { class: 'pill ' + t.status }, TASK_STATES[t.status] || t.status),
+        h('div', { class: 'tiny' }, meta),
+        t.missing && t.missing.length ? h('div', { class: 'tiny', style: 'color:var(--warn)' }, t.missing.length + ' assigned profile(s) not on this computer') : '',
+        when ? h('div', { class: 'tiny' }, 'Last activity: ' + when) : ''),
+      h('div', { class: 'acts', style: 'flex-wrap:wrap;gap:4px;justify-content:flex-end' }, ...btns));
+  }
+  function openTask(t) {
+    confirmBox('Open this task?', `Open ${t.profile_names.length} profile(s) at:\n${t.url}\n\nThis opens the profiles now — nothing is automated.`, 'Open now', () => act(() => call('task_open', { id: t.id })));
+  }
+  draw();
+}
+function showExport(jsonText) {
+  const area = h('textarea', { class: 'input', rows: 12, readonly: '' }, jsonText);
+  modal({ title: 'Export tasks (JSON)', big: true, text: 'Copy this and save it as a .json file to back up or move your tasks.',
+    body: area, acts: [{ label: 'Copy', run: () => { area.select(); navigator.clipboard && navigator.clipboard.writeText(jsonText); return false; } }, { label: 'Done', main: true, run: () => {} }] });
+}
+function importTasks(after) {
+  const area = h('textarea', { class: 'input', rows: 12, placeholder: 'Paste your tasks JSON here' });
+  const repl = h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'replace' }), ' Replace all current tasks (otherwise add to them)');
+  modal({ title: 'Import tasks (JSON)', big: true, text: 'Paste a tasks JSON file. Duplicate IDs are renumbered automatically so nothing is overwritten by accident.',
+    body: h('div', {}, area, repl),
+    acts: [{ label: 'Cancel' }, { label: 'Import', main: true, run: async mm => {
+      try { const r = await call('task_import', { text: area.value, replace: repl.querySelector('input').checked }); mm.say(`Imported ${r.added} task(s).`); await after(); }
+      catch (e) { mm.say(e.message); return false; }
+    } }] });
+}
+// ---- My Computers: see and control your other computers (shared with Trickster 2 and the phone app) ----// ---- My Computers: see and control your other computers (shared with Trickster 2 and the phone app) ----
 function computersHub() {
   const list = h('div', { class: 'fleet-rows' }), log = h('div', { class: 'fleet-rows' }), say = h('p', { class: 'note' }, 'Loading…');
   const who = h('input', { class: 'input', type: 'text', placeholder: 'Profile name or NO., e.g. 14' });

@@ -11,9 +11,11 @@ import re
 import subprocess
 import sys
 import threading
+import json
 import time
 import urllib.parse
 import urllib.request
+import urllib.error
 from pathlib import Path
 from typing import Any, Callable
 
@@ -22,6 +24,7 @@ from .api_server import start_api_server
 from .backups import create_backup, restore_backup
 from .cloud_sync import CloudSync
 from .devices import Agent
+from . import tasks as taskstore
 from .credentials import delete_proxy_password, get_proxy_password, set_proxy_password
 from .launcher import launch_firefox, open_firefox
 from . import proxy_relay
@@ -892,6 +895,168 @@ class Api:
             raise Problem("Close your open profiles first.")
         command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).parents[1] / "run_gui.py")]
         subprocess.Popen([*command, "--classic"], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+
+    # ---- Profile Task Manager ----
+    def _task_profile_names(self) -> dict:
+        return {p["id"]: str(p.get("name") or p["id"]) for p in store.list_profiles()}
+
+    def _task_view(self, t: dict, names: dict) -> dict:
+        nd = taskstore.next_due(t)
+        return {**t,
+                "profile_names": [names.get(pid, pid) for pid in t.get("profiles", [])],
+                "missing": [pid for pid in t.get("profiles", []) if pid not in names],
+                "next_due": nd.strftime("%Y-%m-%d %H:%M") if nd else "",
+                "due_now": taskstore.is_due(t)}
+
+    def _do_tasks(self) -> dict:
+        names = self._task_profile_names()
+        rows = [self._task_view(t, names) for t in taskstore.load_tasks()]
+        rows.sort(key=lambda t: (0 if t["due_now"] else 1, {"high": 0, "normal": 1, "low": 2}.get(t["priority"], 1), -t["created_at"]))
+        return {"tasks": rows, "groups": sorted({t["group"] for t in rows if t.get("group")})}
+
+    def _task_by_id(self, tasks: list, task_id: str) -> dict:
+        for t in tasks:
+            if t["id"] == task_id:
+                return t
+        raise Problem("That task no longer exists.")
+
+    def _log(self, task: dict, what: str) -> None:
+        task["last_activity"] = int(time.time() * 1000)
+        task.setdefault("history", []).append({"at": task["last_activity"], "what": what[:200]})
+        task["history"] = task["history"][-50:]
+
+    def _do_task_save(self, fields: dict) -> dict:
+        fields = dict(fields or {})
+        if not str(fields.get("name") or "").strip():
+            raise Problem("Give the task a name.")
+        tasks = taskstore.load_tasks()
+        task_id = str(fields.get("id") or "").strip()
+        clean = taskstore.validate_task(fields)
+        if clean is None:
+            raise Problem("Couldn't read that task. Check the fields and try again.")
+        if task_id:
+            existing = self._task_by_id(tasks, task_id)
+            clean["id"] = task_id
+            clean["created_at"] = existing.get("created_at", clean["created_at"])
+            clean["history"] = existing.get("history", [])
+            self._log(clean, "edited")
+            tasks = [clean if t["id"] == task_id else t for t in tasks]
+        else:
+            self._log(clean, "created")
+            tasks.append(clean)
+        taskstore.save_tasks(tasks)
+        return {"ok": True, "id": clean["id"]}
+
+    def _do_task_duplicate(self, id: str) -> None:
+        tasks = taskstore.load_tasks()
+        orig = self._task_by_id(tasks, id)
+        copy = taskstore.validate_task({**orig, "id": "", "name": (orig["name"] + " (copy)"),
+                                        "status": "pending", "history": [], "last_activity": 0, "last_result": ""})
+        self._log(copy, "duplicated")
+        tasks.append(copy)
+        taskstore.save_tasks(tasks)
+
+    def _do_task_status(self, id: str, status: str) -> None:
+        if status not in taskstore.STATUSES:
+            raise Problem("Unknown status.")
+        tasks = taskstore.load_tasks()
+        t = self._task_by_id(tasks, id)
+        t["status"] = status
+        self._log(t, f"marked {status}")
+        taskstore.save_tasks(tasks)
+
+    def _do_task_delete(self, id: str) -> None:
+        tasks = [t for t in taskstore.load_tasks() if t["id"] != id]
+        taskstore.save_tasks(tasks)
+
+    def _do_task_check(self, id: str) -> dict:
+        """Website availability check: does the task's URL respond? Read-only, no sign-in."""
+        tasks = taskstore.load_tasks()
+        t = self._task_by_id(tasks, id)
+        url = (t.get("url") or "").strip()
+        if not url:
+            raise Problem("This task has no website to check.")
+        if not url.lower().startswith(("http://", "https://")):
+            url = "https://" + url
+        result = ""
+        try:
+            req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "Trickster-TaskManager"})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                result = f"up ({resp.status})"
+        except urllib.error.HTTPError as exc:
+            result = f"responded ({exc.code})"
+        except Exception as exc:
+            result = f"no response ({str(getattr(exc, 'reason', '') or exc) or type(exc).__name__})"
+        t["last_result"] = result
+        self._log(t, "availability check: " + result)
+        taskstore.save_tasks(tasks)
+        return {"result": result}
+
+    def _do_task_open(self, id: str) -> str:
+        """Manual, confirmed: open the task's assigned profiles at its URL. User-triggered only."""
+        tasks = taskstore.load_tasks()
+        t = self._task_by_id(tasks, id)
+        url = (t.get("url") or "").strip()
+        names = self._task_profile_names()
+        targets = [pid for pid in t.get("profiles", []) if pid in names]
+        if not targets:
+            raise Problem("No profiles from this task are on this computer.")
+        running = set(self._running())
+        opened = 0
+        failed = []
+        for pid in targets:
+            if pid in running:
+                continue
+            try:
+                if url:
+                    prof = store.load_profile(pid)
+                    before = prof.get("start_url") or ""
+                    prof["start_url"] = url
+                    store.save_profile(prof)
+                    try:
+                        self._start(pid)
+                    finally:
+                        restore = store.load_profile(pid)
+                        restore["start_url"] = before
+                        store.save_profile(restore)
+                else:
+                    self._start(pid)
+                opened += 1
+            except Exception as exc:
+                failed.append(f"{names.get(pid, pid)}: {exc}")
+        t["status"] = "running" if opened else t["status"]
+        self._log(t, f"opened {opened} profile(s)" + (f"; {len(failed)} failed" if failed else ""))
+        taskstore.save_tasks(tasks)
+        msg = f"Opened {opened} profile(s) at the task's page." if opened else "Nothing opened."
+        if failed:
+            msg += " Couldn't open: " + "; ".join(failed[:3])
+        return msg
+
+    def _do_task_export(self) -> dict:
+        return {"json": json.dumps({"tasks": taskstore.load_tasks()}, indent=2)}
+
+    def _do_task_import(self, text: str, replace: bool = False) -> dict:
+        try:
+            data = json.loads(text)
+        except (ValueError, TypeError) as exc:
+            raise Problem("That isn't valid JSON: " + str(exc).splitlines()[0])
+        incoming = data.get("tasks", data) if isinstance(data, dict) else data
+        if not isinstance(incoming, list):
+            raise Problem("The file doesn't contain a list of tasks.")
+        cleaned = [c for c in (taskstore.validate_task(x) for x in incoming) if c]
+        if not cleaned:
+            raise Problem("No readable tasks found in that file.")
+        existing = [] if replace else taskstore.load_tasks()
+        existing_ids = {t["id"] for t in existing}
+        added = 0
+        for c in cleaned:
+            if c["id"] in existing_ids:
+                c["id"] = "task_" + __import__("uuid").uuid4().hex[:12]
+            existing.append(c)
+            existing_ids.add(c["id"])
+            added += 1
+        taskstore.save_tasks(existing)
+        return {"added": added}
 
     # ---- Managed accounts ----
     def _do_managed(self) -> dict:
