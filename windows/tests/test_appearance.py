@@ -1,5 +1,7 @@
 import re
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from trickster import appearance
@@ -15,6 +17,33 @@ def contrast(a, b):
 
 
 class AppearanceTests(unittest.TestCase):
+    def test_appearance_settings_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "appearance.json"
+            with mock.patch.object(appearance, "_FILE", settings):
+                appearance.save("midnight", "compact")
+                self.assertEqual(appearance.load(), ("midnight", "compact"))
+
+    def test_malformed_appearance_values_fall_back_independently(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "appearance.json"
+            settings.write_text('{"theme": [], "layout": "compact"}', encoding="utf-8")
+            with mock.patch.object(appearance, "_FILE", settings):
+                self.assertEqual(appearance.load(), ("trickster", "compact"))
+                settings.write_text('{"theme": "midnight", "layout": {}}', encoding="utf-8")
+                self.assertEqual(appearance.load(), ("midnight", "table"))
+
+    def test_failed_replacement_preserves_previous_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "appearance.json"
+            with mock.patch.object(appearance, "_FILE", settings):
+                appearance.save("midnight", "compact")
+                with mock.patch.object(appearance.os, "replace", side_effect=OSError("simulated write failure")):
+                    with self.assertRaises(OSError):
+                        appearance.save("plum", "cards")
+                self.assertEqual(appearance.load(), ("midnight", "compact"))
+                self.assertEqual(list(settings.parent.iterdir()), [settings])
+
     def test_every_theme_is_readable(self):
         for key, theme in appearance.THEMES.items():
             pairs = [(text, back) for text in ("text", "muted", "accent", "warn", "bad") for back in ("bg", "panel", "raised", "sidebar")]
