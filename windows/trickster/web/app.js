@@ -869,7 +869,8 @@ function proxyManager(ids) {
     h('p', {}, code('14-16,isp.decodo.com:10001:user:pass'), ' \u2014 profiles 14 to 16, same proxy'),
     h('p', {}, code('profile_014,...'), ' \u2014 by name instead'),
     h('p', { class: 'help-gap' }, h('b', {}, 'No number'), ' on a line spreads round-robin across the profiles you pick below (or the ticked ones), in NO. order.'),
-    h('p', {}, 'Proxy formats: ', code('host:port:user:pass'), ' ', code('user:pass@host:port'), ' ', code('http://host:port,user,pass'), ' ', code('host:30001-30500:user:pass'), ' (a port range = one proxy per port).'));
+    h('p', {}, 'Proxy formats: ', code('host:port:user:pass'), ' ', code('user:pass@host:port'), ' ', code('http://host:port,user,pass'), ' ', code('host:30001-30500:user:pass'), ' (a port range = one proxy per port).'),
+    h('p', { class: 'help-gap' }, h('b', {}, 'Decodo targeting'), ' goes in the username: add ', code('-country-us'), ' to lock the country, or ', code('-asn-20055'), ' to lock to one network (ASN) instead of a random one \u2014 ask Decodo which ASN works best. E.g. ', code('user-XXXXXXXX-asn-20055'), ', so a line is ', code('14,isp.decodo.com:10004:user-XXXXXXXX-asn-20055:PASSWORD'), '.'));
   const nums = field('Which profiles (NO.) \u2014 for lines with no number', 'numbers', '', { placeholder: ids.length ? `Leave empty for the ${which}` : 'all  or  1-500  or  1,5,20-25' });
   const text = h('label', { class: 'field' }, h('span', {}, 'Proxies'),
     h('textarea', { name: 'text', rows: 7, placeholder: '14,isp.decodo.com:10001:user:pass\n15,isp.decodo.com:10002:user:pass\nisp.decodo.com:10003:user:pass' }));
